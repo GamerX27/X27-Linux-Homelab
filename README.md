@@ -148,8 +148,8 @@ autoupdate gotify show                         # show the stored URL and token
 autoupdate gotify off
 ```
 
-Nothing is saved if the test message doesn't arrive. The dashboard's **System → Features** page can do
-the same.
+Nothing is saved if the test message doesn't arrive. The **Gotify messages** card on the dashboard's
+**Updates** tab can do the same.
 
 <details>
 <summary>Example update message</summary>
@@ -244,19 +244,24 @@ several nodes at once, switch their channel, and update containers on all nodes.
 more member nodes, [shares mounted on every node](#cluster-shares), and
 [high-availability apps](#high-availability-apps) that run wherever the virtual IP is.
 
-**For each node:**
+**Activity (sidebar):** who changed what and when, on every node or one: dashboard actions, API
+token (MCP) actions, logins and pairings, and whether each worked.
+
+**For each node:** the title bar's **⋯** menu reboots or shuts the node down, and the tabs hold
+the rest:
 
 | Tab | What's on it |
 |---|---|
 | Overview | CPU, memory, disks, network, temperatures, uptime, OS version |
-| Updates | Current OS image, available update, last update and its log; update, reboot or roll back. The release channel, and switching it |
-| Docker | Your apps (compose stacks) and their containers: start, stop, update, edit, remove, and move to another node (see [Moving an app](#moving-an-app-to-another-node)). Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. Plus images, volumes and networks for cleanup |
-| Files | **Files:** your home folder: browse, edit, upload, download, rename, delete, with the same permissions as over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick where it goes and what happens to files that already exist), in the background with progress and Cancel. **Network shares:** NFS and SMB shares from a NAS, mounted under `/var/mnt` for your containers: add, test, mount, unmount, remove |
-| Backup | **Backups:** apps archived on a schedule or now, kept per app. **Export & import:** every app's config plus the server's own settings in one file, and restoring it here or on a new server |
-| Terminal | A shell in the browser, as your user |
-| System | **Settings:** hostname, time zone, network time, reboot and shut down; IPv4 per connection (DHCP or static, gateway, DNS), undone after 2 minutes unless kept; the dashboard's port, addresses and certificate fingerprint; the virtual IP is under [Cluster](#cluster). **Users:** wheel and docker membership, login shell, password, lock, add and delete. **Features:** automatic updates, Gotify messages, NetBird, and turning services (SSH, smartd, Docker…) on or off. **Logs:** the system journal, the kernel, or one service; filter, follow live, download. **Activity:** who changed what and when, on this node or every node: dashboard actions, API token (MCP) actions, logins and pairings, and whether each worked |
+| Updates | Current OS image, available update, last update and its log; update or roll back. **Automatic updates** on a schedule, **Gotify messages** about updates and failed backups, and the release channel |
+| Docker | **Apps:** your compose stacks and their containers: start, stop, update, edit, remove, back up, move to another node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available. Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. **Backups:** apps archived on a schedule or now, kept per app. **Images** and **Volumes & networks** for cleanup. **Settings:** the Docker engine on or off, and the compose presets New stack uses |
+| Files | **Files:** your home folder and network shares, like a desktop file manager: list or grid view with image thumbnails, a sidebar with Home, the shares and folders you pin, click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows, Enter, Backspace, F2, Delete, Ctrl+A, Ctrl+C/X/V), and drag onto a folder or breadcrumb to move (Ctrl to copy). Edit, upload, download, rename, delete, with the same permissions as over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick where it goes and what happens to files that already exist), in the background with progress and Cancel. **Network shares:** NFS and SMB shares from a NAS, mounted under `/var/mnt` for your containers: add, test, mount, unmount, remove |
+| Network | IPv4 per connection (DHCP or static, gateway, DNS), undone after 2 minutes unless kept; the dashboard's addresses, port and certificate fingerprint; the SSH server; NetBird. The virtual IP is under [Cluster](#cluster) |
+| System | **General:** hostname, time zone, network time, and other services (smartd, the QEMU guest agent) on or off. **Users:** wheel and docker membership, login shell, password, lock, add and delete, and the boot services that set them for every user. **Logs:** the system journal, the kernel, or one service; filter, follow live, download. **Export & import:** every app's config plus the server's own settings in one file, and restoring it here or on a new server |
+| Terminal | A shell in the browser, as your user. If the connection drops (or you leave the tab), the shell and what runs in it keep going for 15 minutes, and the page reconnects to it with the output it missed |
 
-Each sub-tab has its own address, like `#/n/<node>/system/logs`, so a reload stays on it.
+Each sub-tab has its own address, like `#/n/<node>/system/logs`, so a reload stays on it. Old
+addresses (Backup, System → Settings, Features, Activity) still lead to where those pages went.
 
 ### Cluster
 
@@ -389,7 +394,7 @@ To use another preset repository, set `PRESETS_REPO=https://host/owner/repo` in
 
 ### Export & import
 
-**Backup → Export & import** puts a whole server in one `.tar.gz`:
+**System → Export & import** puts a whole server in one `.tar.gz`:
 
 - `docker/`: every app in `~/docker` with the files at the top of its folder (`compose.yml`,
   `.env` and so on, up to 1 MiB each). Tick apps to add their data (the whole folder) too;
@@ -407,7 +412,7 @@ paired nodes' tokens. Keep it somewhere safe.
 (one that's already in `~/docker` is skipped unless you tick **Replace**, which writes the
 exported files over it and keeps the rest), whether to start them, and which server settings
 to apply. Network & host is off by default; an IPv4 change from it is undone after 2 minutes
-unless you keep it under System → Settings. The import runs in the background with a log, like
+unless you keep it on the Network tab. The import runs in the background with a log, like
 a backup. Files can't be written outside `~/docker`, symlinks are recreated as they were, and
 files the exporting user owned become yours.
 
@@ -483,7 +488,7 @@ dashboard port 9443     # change the port (default 9090)
 dashboard disable
 ```
 
-`status` and `port` are also on each node's **System → Settings** page, and a paired node's port under
+`status` and `port` are also on each node's **Network** tab (Dashboard access), and a paired node's port under
 **⋯ → Change port…** on the main page (the main node then follows it).
 
 Settings are in `/etc/dashboard.conf`; certificate, nodes, sessions and API tokens in
@@ -505,7 +510,7 @@ stop and update apps, and install OS updates or reboot.
 
 There are no tools for files, the terminal or secrets: Gotify tokens, `.env` values and
 passwords never reach a model. Changes go through the same checks as the dashboard, and
-**System → Activity** (and the journal, `journalctl -u dashboard`) records each one with the
+**Activity** in the sidebar (and the journal, `journalctl -u dashboard`) records each one with the
 token's name.
 
 | Access | Can |
@@ -522,16 +527,19 @@ below with the server's name, address and token filled in.
 has to trust it first:
 
 1. Download the certificate from the Integrations page (or `https://<main>:9090/ca.pem`), check
-   its fingerprint against System → Settings → Dashboard, and keep it somewhere permanent:
+   its fingerprint against Network → Dashboard access, and add it to one bundle that holds
+   every dashboard's certificate. Run the `cat` again whenever you add or replace a certificate:
    ```sh
-   mkdir -p ~/.config/homelab
-   mv ~/Downloads/homelab-<host>.pem ~/.config/homelab/
+   mkdir -p ~/.config/homelab/certs
+   mv ~/Downloads/homelab-<host>.pem ~/.config/homelab/certs/
+   cat ~/.config/homelab/certs/*.pem > ~/.config/homelab/homelab-ca.pem
    ```
-2. Trust it in every terminal. `NODE_EXTRA_CA_CERTS` is read when Claude Code starts and holds
-   one file; for several dashboards, `cat` their certificates into one.
+2. Trust the bundle in every terminal. `NODE_EXTRA_CA_CERTS` is read when Claude Code starts and
+   holds one file, which is why it points at the bundle and not at one dashboard's certificate.
+   This is needed only once, however many dashboards you add:
    ```sh
-   echo 'export NODE_EXTRA_CA_CERTS=~/.config/homelab/homelab-<host>.pem' >> ~/.bashrc  # bash/zsh
-   set -Ux NODE_EXTRA_CA_CERTS ~/.config/homelab/homelab-<host>.pem                       # fish
+   echo 'export NODE_EXTRA_CA_CERTS=~/.config/homelab/homelab-ca.pem' >> ~/.bashrc  # bash/zsh
+   set -Ux NODE_EXTRA_CA_CERTS ~/.config/homelab/homelab-ca.pem                       # fish
    ```
 3. Add the server for every folder (`--scope user`; without it, it only exists in the folder you
    ran the command in):
@@ -540,13 +548,16 @@ has to trust it first:
      --header "Authorization: Bearer x27hl_…"
    ```
 4. Start Claude Code from a new terminal and check `/mcp`. `UNABLE_TO_VERIFY_LEAF_SIGNATURE`
-   means the certificate isn't trusted yet (step 2); `401` means the token is wrong or cut off
-   (remove the server and add it again).
+   means the certificate isn't trusted yet: `grep -c BEGIN $NODE_EXTRA_CA_CERTS` should count one
+   per dashboard, and if the file is missing Node ignores it without saying so in `/mcp` (steps
+   1–2). A terminal opened before step 2, and a Claude Code started from it, keep the old value:
+   quit Claude Code and start it from a new terminal. `401` means the token is wrong or cut off (remove the server and add it again).
 
 **LM Studio, Claude Desktop, Cursor** and other desktop apps are started from the menu, where
 `NODE_EXTRA_CA_CERTS` isn't set, and a remote `url` entry has nowhere to put it. Run the server
 through the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge instead, which needs
-Node.js on that computer. The PEM path must be absolute (`~` isn't expanded in `env`):
+Node.js on that computer. It uses the same `homelab-ca.pem` bundle, with an absolute path (`~`
+isn't expanded in `env`):
 
 ```json
 {
@@ -556,7 +567,7 @@ Node.js on that computer. The PEM path must be absolute (`~` isn't expanded in `
       "args": ["-y", "mcp-remote", "https://192.168.1.10:9090/mcp", "--header", "Authorization:${AUTH_HEADER}"],
       "env": {
         "AUTH_HEADER": "Bearer x27hl_…",
-        "NODE_EXTRA_CA_CERTS": "/home/you/.config/homelab/homelab-<host>.pem"
+        "NODE_EXTRA_CA_CERTS": "/home/you/.config/homelab/homelab-ca.pem"
       }
     }
   }
@@ -588,7 +599,7 @@ netbird status
 ```
 
 It stays connected across reboots and updates. `sudo netbird down` disconnects, and
-`sudo systemctl disable --now netbird` turns it off. The dashboard's **System → Features** page does all
+`sudo systemctl disable --now netbird` turns it off. The dashboard's **Network** tab does all
 of this too: turn it on, connect with a setup key or a browser login, see the peers, disconnect.
 
 Settings go in `/etc/sysconfig/netbird`, state is in `/var/lib/netbird`, logs with
@@ -657,5 +668,5 @@ reboot, done). `DASHBOARD_FAKE_OS=fail` makes it come back on the old image.
 `DASHBOARD_FAKE_STORAGE=1 dashboard serve --dev` keeps network share mounts in memory, so the page
 works without root or a NAS. A test against the server `fail.example` fails.
 
-`DASHBOARD_FAKE_NETWORK=1 dashboard serve --dev` fakes one wired connection for the Network
-card on System → Settings, with the same 2-minute revert.
+`DASHBOARD_FAKE_NETWORK=1 dashboard serve --dev` fakes one wired connection for the
+Network tab, with the same 2-minute revert.

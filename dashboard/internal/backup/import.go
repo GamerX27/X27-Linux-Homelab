@@ -195,7 +195,7 @@ func ReadExport(r io.Reader) (Manifest, []ImportApp, error) {
 		}
 	}
 	if !sawManifest {
-		return man, nil, errors.New("there's no server.json in this file: it isn't an export from Backup → Export & import")
+		return man, nil, errors.New("there's no server.json in this file: it isn't an export from System → Export & import")
 	}
 	if man.Version > ManifestVersion {
 		return man, nil, fmt.Errorf("this export is format %d; update this server to import it", man.Version)
@@ -478,7 +478,7 @@ func (m *Manager) runImport(o docker.Owner, f *os.File, req ImportRequest, man M
 	}
 	if waiting {
 		summary += "; network waiting to be kept"
-		m.logf("Network change waiting: keep it under System → Settings within 2 minutes, or it's undone.")
+		m.logf("Network change waiting: keep it on the Network tab within 2 minutes, or it's undone.")
 	}
 	if port != 0 {
 		summary += fmt.Sprintf("; the dashboard moves to port %d", port)

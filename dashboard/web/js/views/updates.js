@@ -1,6 +1,7 @@
 import { h, clear, when, busy, confirmAction, icon, modal, toast, release, switchProgress, progressBar } from '../ui.js';
 import * as mainApi from '../api.js';
 import { startUpdate } from './rollout.js';
+import { featureCards } from './features.js';
 
 const PHASE = {
   checking: 'Checking for an update…',
@@ -18,12 +19,13 @@ async function showLog(api, name) {
   pre.scrollTop = pre.scrollHeight;
 }
 
-// The OS image only; container image updates live in the Docker tab.
+// The OS image: what runs, updating it now or on a schedule, messages about it, and the
+// channel it follows. Container image updates live in the Docker tab.
 export function renderUpdates(el, { api, node, refreshNodes }) {
   let timer, chTimer, stopped = false;
   const osCard = h('div.card', h('div.empty', 'Loading…'));
   const chCard = h('div.card', h('div.empty', 'Loading…'));
-  clear(el, h('div.stack', osCard, chCard));
+  clear(el, h('div.stack', osCard, featureCards(api, node, { autoupdate: true, gotify: true }), chCard));
   let channelState = null;
 
   async function load() {
@@ -72,26 +74,22 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
       if (!await confirmAction('Cancel update', `Stop downloading the update on ${node.name}? Nothing is installed; the next update starts over.`, 'Stop the download')) return;
       busy(cancelBtn, () => api.post('/os/cancel')).then(() => setTimeout(load, 1000));
     } }, 'Cancel') : null;
-    const rebootBtn = h('button.btn', { onclick: async () => {
-      if (!await confirmAction('Reboot', `Reboot ${node.name} now?`, 'Reboot')) return;
-      busy(rebootBtn, () => api.post('/power/reboot'));
-    } }, 'Reboot');
     const rollbackBtn = s.canRollback ? h('button.btn.danger', { onclick: async () => {
       if (!await confirmAction('Roll back', `Boot ${node.name} into the previous image? It reboots right away.`, 'Roll back and reboot')) return;
       busy(rollbackBtn, () => api.post('/os/rollback'));
     } }, 'Roll back') : null;
 
-    head.append(h('div.row', checkBtn, updateBtn, cancelBtn, rebootBtn, rollbackBtn));
+    head.append(h('div.card-actions', checkBtn, updateBtn, cancelBtn, rollbackBtn));
     clear(osCard, head,
-      h('div.row', { style: { marginBottom: '12px' } }, status,
+      h('div.row.space-below', status,
         h('span.faint', `· last checked ${when(c.checkedAt)} · checks every 6 hours`)),
-      c.error ? h('pre.output', { style: { marginBottom: '12px' } }, c.error) : null,
+      c.error ? h('pre.output.space-below', c.error) : null,
       lastJob(job),
       h('div.table-wrap', h('table',
         h('thead', h('tr', h('th', 'State'), h('th', 'Version'), h('th', 'Image'), h('th', 'Built'))),
         h('tbody', (s.deployments || []).map((d) => h('tr',
           h('td', d.booted ? h('span.badge.good', 'running') : d.staged ? h('span.badge.warn', 'staged') : h('span.badge', 'previous'),
-            d.pinned ? h('span.badge', { style: { marginLeft: '4px' } }, 'pinned') : null),
+            d.pinned ? h('span.badge.gap-left', 'pinned') : null),
           h('td.mono', d.version || '—'),
           h('td', h('div.mono', d.image || '—'), d.digest ? h('div.sub.mono', d.digest.slice(0, 19) + '…') : null),
           h('td.num-cell.muted', d.timestamp ? new Date(d.timestamp * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—')))))));
@@ -107,7 +105,7 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
       : h('span.status.crit', 'Last update failed');
     return h('div.notice.last-update', { class: j.phase },
       h('div.row', line, h('span.faint', `· ${at}`), h('button.btn.small.ghost', { onclick: () => showLog(api, node.name) }, 'Log')),
-      j.phase !== 'done' && j.error ? h('div.muted', { style: { marginTop: '4px' } }, j.error) : null);
+      j.phase !== 'done' && j.error ? h('div.muted', j.error) : null);
   }
 
   // The channel a staged deployment switches to, when it isn't the one running.
@@ -175,27 +173,27 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
       }).catch(() => {});
     }
     clear(chCard, head,
-      h('p.muted', { style: { marginTop: 0 } }, 'Which image this node follows. Updates only come from its channel. ',
+      h('p.card-intro', 'Which image this node follows. Updates only come from its channel. ',
         'On the node itself, ', h('code', 'channel'), ' does the same.'),
       c.switching ? (() => {
         const p = switchProgress(c.progress);
-        return h('div.notice.warn', { style: { marginBottom: '12px' } },
-          h('div.row', { style: { justifyContent: 'space-between' } }, h('span', p.text),
+        return h('div.notice.warn.space-below',
+          h('div.row.spread', h('span', p.text),
             c.progress?.total && c.progress.step === 'downloading' ? h('span.faint', `${c.progress.done} of ${c.progress.total} layers`) : null),
           progressBar(p.pct, p.text),
-          h('div.faint', { style: { marginTop: '6px', fontSize: '12.5px' } }, 'Runs in the background; you can leave this page. Nothing reboots until you say so.'));
+          h('div.faint.hint.card-section', 'Runs in the background; you can leave this page. Nothing reboots until you say so.'));
       })() : null,
       c.stagedChannel && c.stagedChannel !== c.current && !c.switching
-        ? h('div.notice.warn', { style: { marginBottom: '12px' } }, `Switch to ${c.stagedChannel} is ready. Reboot ${node.name} to apply it.`) : null,
+        ? h('div.notice.warn.space-below', `Switch to ${c.stagedChannel} is ready. Reboot ${node.name} to apply it.`) : null,
       c.outdated && !moving && !c.switching
-        ? h('div.notice.crit', { style: { marginBottom: '12px' } },
+        ? h('div.notice.crit.space-below',
           h('div', `${node.name} runs ${c.bootedAbout || 'tag :' + c.bootedTag}, which is end of life: it gets no more OS updates. `
             + `The ${c.current} channel is now ${newName(curCh)}.`),
-          h('div.row', { style: { marginTop: '8px' } }, moveBtn)) : null,
+          h('div.row.card-section', moveBtn)) : null,
       moving && !c.switching
-        ? h('div.notice.warn', { style: { marginBottom: '12px' } }, `The move to ${newName(curCh)} is ready. Reboot ${node.name} to apply it.`) : null,
-      h('div.stack', { style: { gap: '0' } }, rows),
-      h('div.row', { style: { marginTop: '12px' } }, switchBtn),
+        ? h('div.notice.warn.space-below', `The move to ${newName(curCh)} is ready. Reboot ${node.name} to apply it.`) : null,
+      h('div', rows),
+      h('div.row.card-section', switchBtn),
       log);
   }
 

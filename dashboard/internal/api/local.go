@@ -954,6 +954,9 @@ func (l *Local) Handler() http.Handler {
 		if t := previewType(name); t != "" && q.Get("inline") == "1" && op == "download" {
 			disposition, ctype = "inline", t
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+			// Thumbnails and previews: the browser may keep them a while. The file browser adds
+			// the file's change time to the address, so an edited file gets a new one.
+			w.Header().Set("Cache-Control", "private, max-age=600")
 			if t != "application/pdf" { // browsers refuse to show PDFs in a sandbox
 				w.Header().Set("Content-Security-Policy", "sandbox")
 			}

@@ -201,7 +201,7 @@ THIS FILE HOLDS SECRETS: the apps' .env files, and in server.json the SMB passwo
 the Gotify token and the paired nodes' tokens. Keep it somewhere safe.
 
 To restore everything, open the dashboard on the new server and use
-Backup → Export & import → Import.
+System → Export & import → Import.
 
 To restore the apps by hand, unpack docker/ into your home folder and start each app:
 

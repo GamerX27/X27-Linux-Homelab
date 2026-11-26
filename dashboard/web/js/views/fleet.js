@@ -1,4 +1,4 @@
-import { h, clear, icon, meter, modal, confirmAction, toast, duration, bytes, pct, menu, menuOpen, autoPending, nextRun, release, switchProgress, progressBar } from '../ui.js';
+import { h, clear, icon, meter, modal, confirmAction, toast, duration, bytes, pct, menu, menuOpen, autoPending, nextRun, release, switchProgress, progressBar, helpFold } from '../ui.js';
 import * as api from '../api.js';
 import { startUpdate } from './rollout.js';
 import { jobRunning, jobLine, jobSummary } from './docker.js';
@@ -40,9 +40,9 @@ export function addNodeDialog(onDone) {
       try {
         const n = await api.post('/api/nodes', { address: addr.value, password: pw.value, name: name.value });
         await modal('Node paired', h('div.stack',
-          h('p', { style: { margin: 0 } }, `${n.name} (${n.address}) is paired.`),
-          h('p.muted', { style: { margin: 0 } }, 'Check that this certificate fingerprint matches what ', h('code', 'dashboard status'), ' shows on the node:'),
-          h('code', { style: { overflowWrap: 'anywhere' } }, n.fingerprint)), [{ label: 'Done', value: true, class: 'primary' }]);
+          h('p', `${n.name} (${n.address}) is paired.`),
+          h('p.muted', 'Check that this certificate fingerprint matches what ', h('code', 'dashboard status'), ' shows on the node:'),
+          h('code.wrap', n.fingerprint)), [{ label: 'Done', value: true, class: 'primary' }]);
         onDone?.();
         return n;
       } catch (e) { err.textContent = e.message; return false; }
@@ -142,7 +142,7 @@ async function nodePortDialog(n, refreshNodes) {
   const port = h('input', { type: 'number', min: 1, max: 65535, value: cur });
   const err = h('div.error-text');
   const v = await modal(`Port of ${n.name}`, h('div.stack',
-    h('p.muted', { style: { margin: 0 } }, 'The node\'s dashboard restarts on the new port, and this main node reaches it there from now on. '
+    h('p.muted', 'The node\'s dashboard restarts on the new port, and this main node reaches it there from now on. '
       + 'Like ', h('code', 'dashboard port'), ' on the node.'),
     h('label.field', 'Port', port), err), [
     { label: 'Cancel', value: null },
@@ -167,10 +167,10 @@ async function channelDialog(nodes, refreshNodes) {
   const err = h('div.error-text');
   const out = h('ul.progress-list');
   return modal('Switch channel', h('div.stack',
-    h('p.muted', { style: { margin: 0 } }, 'The chosen nodes download the other channel\'s image now and run it after their next reboot. '
+    h('p.muted', 'The chosen nodes download the other channel\'s image now and run it after their next reboot. '
       + 'Data, containers and settings stay. Reboot them from their Updates tab, or roll back there before the next update to undo it.'),
     h('label.field', 'Channel', sel),
-    h('div.stack', { style: { gap: '6px' } }, boxes), out, err),
+    h('div.stack.tight', boxes), out, err),
   [{ label: 'Close', value: false }, { label: 'Switch', class: 'primary', onclick: async () => {
     const ids = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
     if (!ids.length) { err.textContent = 'Choose at least one node.'; return false; }
@@ -230,9 +230,9 @@ async function updateDialog(candidates) {
   });
   const err = h('div.error-text');
   return modal('Update OS', h('div.stack',
-    h('p.muted', { style: { margin: 0 } }, 'The nodes download the new image at the same time. Then they reboot one at a time, and each '
+    h('p.muted', 'The nodes download the new image at the same time. Then they reboot one at a time, and each '
       + 'one has to come back on the new image before the next one goes. If a node fails, the update stops there. Containers restart with their node.'),
-    h('div.stack', { style: { gap: '6px' } }, boxes),
+    h('div.stack.tight', boxes),
     err),
   [{ label: 'Cancel', value: false }, { label: 'Update', class: 'primary', onclick: async () => {
     const ids = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
@@ -382,7 +382,7 @@ function updatesPanel(nodes, job, refreshNodes, redraw) {
       groups.set(label, g);
     }
     return h('li',
-      h('a.ct-updates-node', { href: `#/n/${encodeURIComponent(n.id)}/docker` }, n.name, ' ›'),
+      h('a.ct-updates-node', { href: `#/n/${encodeURIComponent(n.id)}/docker` }, n.name, icon('chevron-right', 14)),
       groups.size ? h('ul', [...groups].sort(([a], [b]) => (a === 'Standalone') - (b === 'Standalone') || a.localeCompare(b))
         .map(([label, g]) => h('li',
           h('div', h('strong', label), g.names.length ? h('span.muted', ` · ${g.names.join(', ')}`) : null),
@@ -398,18 +398,26 @@ function updatesPanel(nodes, job, refreshNodes, redraw) {
     osSwitching.length ? `Switching (${osSwitching.length})…` : 'Switch channel…') : null;
   const channels = [...new Set(osImage.map((n) => n.summary.channel).filter(Boolean))];
 
+  // The main action stays a button; the rest go in the card's ⋯ menu. The buttons above keep
+  // their handlers, so a menu item just clicks one (a disabled one doesn't fire).
+  const via = (btn, label) => btn ? { label, disabled: btn.disabled, onclick: () => btn.click() } : null;
+  const osMenu = menu([
+    via(osCheck, 'Check all nodes'),
+    !running && job ? { label: 'Last update', onclick: () => { location.hash = '#/update'; } } : null,
+    via(osChannel, osSwitching.length ? `Switching (${osSwitching.length})…` : 'Switch channel…'),
+  ], 'More OS update actions');
   return h('div.grid.two.update-cards',
     h('div.card.update-card',
-      h('div.card-head', h('h2', 'OS updates'), h('div.row', osCheck, osUpdate, osMove, osStart, osChannel)),
+      h('div.card-head', h('h2', 'OS updates'), h('span.spacer'), h('div.card-actions', running ? osUpdate : null, osMove, osStart, osMenu)),
       osSummary,
-      h('p.faint', { style: { margin: '6px 0 0', fontSize: '12.5px' } }, 'Downloads on all nodes at once, then reboots them one at a time. The main node goes last.',
-        channels.length ? ` Channel${channels.length > 1 ? 's' : ''}: ${channels.join(', ')}.` : ''),
+      helpFold(h('p', 'Downloads on all nodes at once, then reboots them one at a time. Each one has to come back on the new image before the next one goes; the main node goes last.',
+        channels.length ? ` Channel${channels.length > 1 ? 's' : ''}: ${channels.join(', ')}.` : '')),
       progressList(progress.os, byId)),
     h('div.card.update-card',
-      h('div.card-head', h('h2', 'Container updates'), h('div.row', ctCheck, ctUpdate)),
+      h('div.card-head', h('h2', 'Container updates'), h('span.spacer'), h('div.card-actions', ctCheck, ctUpdate)),
       ctSummary,
       ctList,
-      h('p.faint', { style: { margin: '6px 0 0', fontSize: '12.5px' } }, 'Pulls newer images and recreates only what uses them. Data in volumes and bind mounts is kept.'),
+      helpFold(h('p', 'Pulls newer images and recreates only what uses them. Data in volumes and bind mounts is kept.')),
       progressList(progress.ct, byId)));
 }
 

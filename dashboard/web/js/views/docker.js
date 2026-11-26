@@ -1,22 +1,17 @@
-import { h, clear, bytes, busy, confirmAction, modal, toast, icon, pct, when, menu, menuOpen, modalOpen, showLiveLog } from '../ui.js';
+import { h, clear, bytes, busy, confirmAction, modal, toast, icon, pct, when, menu, menuOpen, modalOpen, showLiveLog, ago, table,
+  card, loadingCard, errorNotice, emptyState } from '../ui.js';
+import * as mainApi from '../api.js';
 import { openStackEditor, showStackLog, STACK_ACTION, stackJobRunning, stackJobLine, stackJobResult } from './stackeditor.js';
 import { backupNow } from './backup.js';
 import { logView, guessLevel } from '../lineview.js';
 import { moveStackDialog, showMove, runningMoves } from './move.js';
-import { makeHADialog } from './cluster.js';
+import { makeHADialog, openHAApp } from './cluster.js';
+import { featureCards } from './features.js';
 
-const SECTIONS = ['Apps', 'Images', 'Storage'];
 const PROJECT = 'com.docker.compose.project';
 
 function stateClass(s) {
   return s === 'running' ? 'good' : s === 'restarting' || s === 'paused' ? 'warn' : s === 'dead' ? 'crit' : 'idle';
-}
-
-function ago(unix) {
-  const d = (Date.now() / 1000 - unix);
-  if (d < 3600) return `${Math.round(d / 60)} min ago`;
-  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
-  return `${Math.round(d / 86400)} d ago`;
 }
 
 const cname = (c) => c.Names?.[0]?.replace(/^\//, '') || c.Id.slice(0, 12);
@@ -103,8 +98,14 @@ export function showUpdateLog(api, title = 'Update log') {
   });
 }
 
-export function renderDocker(el, { api, node, getNode, refreshNodes }) {
-  let section = 'Apps', timer, stopped = false;
+// Docker's sub-tabs. They share one renderer, which shows the section it's given; the
+// group puts its filter, refresh and New stack next to the sub-tab pills (ctx.tools).
+export const renderDockerApps = (el, ctx) => renderDocker(el, ctx, 'Apps');
+export const renderDockerImages = (el, ctx) => renderDocker(el, ctx, 'Images');
+export const renderDockerVolumes = (el, ctx) => renderDocker(el, ctx, 'Volumes');
+
+function renderDocker(el, { api, node, getNode, refreshNodes, tools }, section) {
+  let timer, stopped = false;
   let watching = null, dismissed = null; // job IDs: the one to toast when it ends, the hidden result
   const stackWatch = new Set(); // stack job IDs started here, toasted when they end
   const stackDismissed = new Set(); // stack job IDs whose result was dismissed
@@ -118,20 +119,13 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
   };
   const expanded = new Map(); // group key → open? (only once the user toggled it)
   const body = h('div.stack');
-  const nav = h('div.seg', { role: 'tablist' });
   const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
   const newStackBtn = h('button.btn.primary', { onclick: () =>
     openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }) }, icon('plus', 15), 'New stack');
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
-  clear(el, h('div.stack',
-    h('div.row', nav, h('span.spacer'), filter, refreshBtn, newStackBtn),
-    body));
-
-  function drawNav() {
-    clear(nav, SECTIONS.map((s) => h('button.seg-btn', { role: 'tab', 'aria-selected': String(s === section), class: s === section ? 'active' : '',
-      onclick: () => { section = s; filter.value = ''; drawNav(); clear(body, h('div.card.empty', 'Loading…')); load(); } }, s)));
-    newStackBtn.classList.toggle('hidden', section !== 'Apps');
-  }
+  const toolEls = [filter, refreshBtn, section === 'Apps' ? newStackBtn : null];
+  if (tools) { clear(tools, toolEls); clear(el, body); }
+  else clear(el, h('div.stack', h('div.row', h('span.spacer'), toolEls), body));
 
   async function load() {
     clearTimeout(timer);
@@ -161,11 +155,11 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         const [volumes, networks] = await Promise.all([api.get('/docker/volumes'), api.get('/docker/networks')]);
         Object.assign(data, { volumes, networks });
       }
-      if (sec !== section || stopped) return;
+      if (stopped) return;
       draw();
     } catch (e) {
-      if (sec !== section || stopped) return;
-      clear(body, h('div.notice.warn', e.message));
+      if (stopped) return;
+      clear(body, errorNotice(e));
     }
     schedule();
   }
@@ -195,7 +189,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     host = portHost(getNode?.() || node);
     if (section === 'Apps') drawApps();
     else if (section === 'Images') drawImages();
-    else drawStorage();
+    else drawVolumes();
   }
 
   // ---- Apps: stacks with their containers, and image updates --------------------------
@@ -276,7 +270,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         job.phase === 'failed' ? `Last update failed: ${jobSummary(job)}` : `Last update finished: ${jobSummary(job)}`),
       h('span.faint', `· ${when(job.finishedAt).replace(/^.*\((.*)\)$/, '$1')}`),
       h('span.spacer'), logBtn,
-      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { dismissed = job.id; draw(); } }, '✕')) : null;
+      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { dismissed = job.id; draw(); } }, icon('x', 14))) : null;
     return [strip, last];
   }
 
@@ -297,7 +291,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
         : h('div.card.empty', stacks.length || cs.length ? 'Nothing matches the filter.'
           : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
-      h('div.faint', { style: { fontSize: '12.5px' } }, 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
+      h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
   }
 
   function groupEl(g, upd) {
@@ -354,17 +348,20 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         { label: 'Start all', onclick: act('start'), hidden: active === 0 || active >= total || !s.filesExist, disabled: busyWhy || haAway },
         { label: 'Stop', onclick: act('stop'), hidden: active === 0, disabled: busyWhy },
         { label: 'Restart', onclick: act('restart'), hidden: active === 0, disabled: busyWhy },
-        { label: 'Pull & recreate all', hidden: !s.filesExist, disabled: busyWhy, onclick: act('recreate', {
+        { label: 'Pull & recreate all…', hidden: !s.filesExist, disabled: busyWhy, onclick: act('recreate', {
           confirm: `Pull the newest images for every service in ${s.name} and recreate all its containers? Data in volumes and bind mounts is kept.` }) },
+        { sep: true },
         { label: 'Logs (all containers)', hidden: !total, onclick: () => showStackLogs(s.name, g.containers.map(cname)) },
-        { label: 'Show last log', hidden: !sj, onclick: () => showStackLog(api, s.name) },
+        { label: 'Last action\'s log', hidden: !sj, onclick: () => showStackLog(api, s.name) },
+        { label: 'Edit compose file…', hidden: !s.inRoot, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
+        { sep: true },
         { label: 'Back up now', hidden: !s.inRoot, disabled: busyWhy, onclick: () => backupNow(api, [s.name], running > 0) },
         { label: 'Move to another node…', hidden: !s.inRoot || !!s.movedTo || !!s.ha, disabled: busyWhy,
           onclick: () => moveStackDialog({ node, stack: s.name, onStarted: () => load() }) },
         { label: 'Make highly available…', hidden: !s.inRoot || !!s.ha || !!s.movedTo, disabled: busyWhy,
           onclick: () => makeHADialog({ stack: s.name, node: node.id, onDone: () => load() }) },
-        { label: 'High-availability settings', hidden: !s.ha, onclick: () => { location.hash = '#/cluster'; } },
-        { label: 'Edit compose file', hidden: !s.inRoot, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
+        { label: 'High-availability settings…', hidden: !s.ha, onclick: () => openHAApp(s.name, () => load()) },
+        { sep: true },
         { label: 'Remove…', danger: true, hidden: !total && !s.inRoot, disabled: busyWhy, onclick: () => removeStack(s) },
       ], `Actions for ${s.name}`)];
     } else {
@@ -374,7 +371,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     }
 
     const head = h('div.app-head', { onclick: (e) => { if (!e.target.closest('button, a')) toggle(); } },
-      h('button.chev', { class: open ? 'open' : '', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${title}`, onclick: toggle }, '›'),
+      h('button.chev', { class: open ? 'open' : '', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${title}`, onclick: toggle }, icon('chevron-right', 16)),
       h('div.app-title',
         h('div.row', { style: { gap: '8px' } }, h('strong', title),
           working ? h('span.badge.updating', { title: sj.lastLine || '' }, h('span.spinner.small', { 'aria-hidden': 'true' }), stackJobLine(sj))
@@ -410,7 +407,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       h('span.spacer'),
       h('button.btn.small', { onclick: () => showStackLog(api, j.stack) }, 'Show log'),
       ct ? h('button.btn.small', { onclick: () => showLogs(cname(ct), ct.Id) }, `Logs: ${cname(ct)}`) : null,
-      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { stackDismissed.add(j.id); draw(); } }, '✕'));
+      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { stackDismissed.add(j.id); draw(); } }, icon('x', 14)));
   }
 
   // stackUpdating: this container's stack is being updated right now.
@@ -445,7 +442,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       onclick: (e) => startUpdate(e.currentTarget, '/docker/updates/apply', { image: c.Image }) }, 'Update') : null;
     const badge = pending ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), `${pending.toLowerCase()}…`)
       : updating ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), 'updating')
-      : queued ? h('span.badge', { style: { marginLeft: '6px' } }, 'queued')
+      : queued ? h('span.badge.gap-left', 'queued')
       : hasUpdate ? h('span.badge.update', { style: { marginLeft: '6px' } }, 'update') : null;
     return h('div.ct-row', { class: updating ? 'has-update updating' : hasUpdate ? 'has-update' : '' },
       h('div.ct-name', h('span.dot', { class: stateClass(c.State), 'aria-hidden': 'true' }),
@@ -461,8 +458,9 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         { label: 'Start', onclick: act('Start', 'start'), hidden: active },
         { label: 'Stop', onclick: act('Stop', 'stop'), hidden: !active },
         { label: 'Restart', onclick: act('Restart', 'restart'), hidden: !active },
-        { label: 'Pull & recreate', onclick: act('Pull & recreate', 'recreate', recreateMsg) },
-        { label: 'Remove', danger: true, onclick: act('Remove', 'remove', `Remove ${name}? Its volumes are kept.`) },
+        { label: 'Pull & recreate…', onclick: act('Pull & recreate', 'recreate', recreateMsg) },
+        { sep: true },
+        { label: 'Remove…', danger: true, onclick: act('Remove', 'remove', `Remove ${name}? Its volumes are kept.`) },
       ], `Actions for ${name}`)));
   }
 
@@ -471,7 +469,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     const warn = h('div.notice.warn.hidden', 'Everything in the folder is deleted, including bind-mounted data like ./config. This can\'t be undone.');
     del.addEventListener('change', () => warn.classList.toggle('hidden', !del.checked));
     const bodyEl = h('div.stack',
-      h('p.muted', { style: { margin: 0 } }, `Stops and removes ${s.name}'s containers and network. Named volumes are kept.`),
+      h('p.muted', `Stops and removes ${s.name}'s containers and network. Named volumes are kept.`),
       s.inRoot ? h('label.check-row', del, h('span', 'Also delete the folder ', h('code', s.dir), ' and everything in it')) : null,
       warn);
     await modal(`Remove ${s.name}`, bodyEl, [
@@ -480,18 +478,14 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     ]);
   }
 
-  // ---- Images and Storage -------------------------------------------------------------
-
-  const table = (head, rows, empty) => rows.length
-    ? h('div.table-wrap', h('table', h('thead', h('tr', head.map((x) => h('th', x)))), h('tbody', rows)))
-    : h('div.empty', empty);
+  // ---- Images, volumes and networks ----------------------------------------------------
 
   function pruneBtn(what, msg) {
     const b = h('button.btn.small.danger', { onclick: async () => {
       if (!await confirmAction(`Prune ${what}`, msg, 'Prune')) return;
       await busy(b, () => api.post(`/docker/prune/${what}`));
       load();
-    } }, 'Prune unused');
+    } }, 'Prune unused…');
     return b;
   }
 
@@ -510,24 +504,22 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
           try { await api.post('/docker/images/remove', { id: i.Id }); toast('Image removed.'); } catch (e) { toast(e.message, true); }
           load();
         } }], 'Image actions'))));
-    clear(body, h('div.card',
-      h('div.card-head', h('h2', `Images (${(data.images || []).length})`),
-        pruneBtn('images', 'Remove every image no container uses? They are pulled again when needed.')),
-      table(['Image', 'Size', 'Created', 'Status', ''], rows, 'No images.')));
+    clear(body, card({ title: `Images (${(data.images || []).length})`,
+      actions: pruneBtn('images', 'Remove every image no container uses? They are pulled again when needed.') },
+    table(['Image', 'Size', 'Created', 'Status', ''], rows, 'No images.')));
   }
 
-  function drawStorage() {
+  function drawVolumes() {
     const vols = (data.volumes || []).filter((v) => match(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name))
       .map((v) => h('tr', h('td.mono', v.Name), h('td', v.Driver), h('td.mono.muted', v.Mountpoint)));
     const nets = (data.networks || []).filter((n) => match(n.Name, n.Driver)).sort((a, b) => a.Name.localeCompare(b.Name))
       .map((n) => h('tr', h('td.mono', n.Name), h('td', n.Driver), h('td', n.Scope), h('td.mono.muted', n.Id.slice(0, 12))));
     clear(body,
-      h('div.card', h('div.card-head', h('h2', `Volumes (${(data.volumes || []).length})`),
-        pruneBtn('volumes', 'Remove every volume no container uses? Data in them is deleted for good.')),
+      card({ title: `Volumes (${(data.volumes || []).length})`,
+        actions: pruneBtn('volumes', 'Remove every volume no container uses? Data in them is deleted for good.') },
       table(['Name', 'Driver', 'Mount point'], vols, 'No volumes.')),
-      h('div.card', h('div.card-head', h('h2', `Networks (${(data.networks || []).length})`),
-        pruneBtn('networks', 'Remove all networks no container uses?')),
-      table(['Name', 'Driver', 'Scope', 'ID'], nets, 'No networks.')));
+      card({ title: `Networks (${(data.networks || []).length})`, actions: pruneBtn('networks', 'Remove all networks no container uses?') },
+        table(['Name', 'Driver', 'Scope', 'ID'], nets, 'No networks.')));
   }
 
   // ---- Logs and stats -------------------------------------------------------------------
@@ -603,11 +595,33 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     open = false; clearTimeout(t);
   }
 
-  drawNav();
-  clear(body, h('div.card.empty', 'Loading…'));
+  clear(body, loadingCard());
   load();
   // Redraw when the node list (and so this node's address) arrives or changes.
   const onNodes = () => { if (!menuOpen() && !modalOpen() && data.containers) draw(); };
   document.addEventListener('nodes', onNodes);
   return () => { stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes); };
+}
+
+// ---- Docker → Settings: the engine itself, and where New stack finds its presets ------------
+
+export function renderDockerSettings(el, { api, node }) {
+  const presets = h('div.card-slot', loadingCard());
+  clear(el, h('div.stack',
+    featureCards(api, node, { services: ['docker'], title: 'Docker engine', intro: 'The service every app on this node runs in.' }),
+    presets));
+  // The presets are a setting of the main node, used by New stack on every node.
+  const main = mainApi.node('local');
+  main.get('/dashboard').then((d) => clear(presets, presetsCard(main, d))).catch((e) => clear(presets, errorNotice(e)));
+  return () => {};
+}
+
+function presetsCard(main, d) {
+  const repo = h('input', { type: 'url', value: d.presets || '', placeholder: d.defaultPresets, 'aria-label': 'Repository' });
+  const save = h('button.btn', { onclick: () => busy(save, () => main.post('/dashboard/presets', { url: repo.value.trim() }), 'Presets repository saved.') }, 'Save');
+  return card({
+    title: 'Compose presets',
+    intro: 'Where New stack finds its presets, on every node.',
+    foot: ['A Forgejo or Gitea repository with ', h('code', 'Composes/<name>/compose.yml'), '. Empty goes back to the default.'],
+  }, h('label.field', 'Repository', h('div.input-row', repo, save)));
 }

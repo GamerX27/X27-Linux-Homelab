@@ -134,7 +134,7 @@ export function renderRollout(el, { menuButton, refreshNodes }) {
       h('div.card',
         h('div.card-head', h('div.row', h('span', { class: `status ${cls}` }, label),
           job.stopRequested && job.state === 'running' ? h('span.badge.warn', 'stopping') : null), h('div.row', actions)),
-        h('p.muted', { style: { margin: 0 } }, summary),
+        h('p.muted', summary),
         job.error ? h('div.notice', { style: { marginTop: '12px' } }, job.error) : null),
       ns.map(nodeCard));
   }

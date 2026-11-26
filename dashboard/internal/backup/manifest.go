@@ -478,7 +478,7 @@ func (m *Manager) importDashboard(o docker.Owner, d *DashboardPart) (port int, r
 
 // importNetwork sets the hostname, time zone and NTP, and the IPv4 settings of the first
 // matching connection that differs. That one goes through network.Apply, so it's undone
-// unless kept under System → Settings within two minutes; waiting is true then.
+// unless kept under the Network tab within two minutes; waiting is true then.
 func (m *Manager) importNetwork(n *NetworkPart) (waiting bool, err error) {
 	var failed []string
 	fail := func(what string, err error) {
@@ -537,7 +537,7 @@ func (m *Manager) importNetwork(n *NetworkPart) (waiting bool, err error) {
 			continue
 		}
 		waiting = true
-		m.logf("network: %s set to %s; it's undone in 2 minutes unless kept under System → Settings", c.Name, describeConn(next))
+		m.logf("network: %s set to %s; it's undone in 2 minutes unless kept on the Network tab", c.Name, describeConn(next))
 	}
 	if len(failed) > 0 {
 		err = errors.New(strings.Join(failed, ", ") + " failed")

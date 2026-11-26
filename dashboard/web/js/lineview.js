@@ -59,7 +59,7 @@ export function logView({ fetch, tools = [], serverSearch = false, source = true
   } }, 'Wrap');
   const dl = h('button.btn', { type: 'button', title: 'Download what\'s shown', 'aria-label': 'Download', onclick: download }, icon('download', 15));
   const info = h('span.faint.log-count');
-  const jump = h('button.btn.small.log-jump.hidden', { type: 'button', onclick: () => { list.scrollTop = list.scrollHeight; } }, '↓ Newest');
+  const jump = h('button.btn.small.log-jump.hidden', { type: 'button', onclick: () => { list.scrollTop = list.scrollHeight; } }, icon('arrow-down', 14), 'Newest');
   const list = h('div.log-view', { role: 'log', 'aria-live': 'off', class: [source ? '' : 'no-src', tall ? '' : 'short'].join(' ') });
   const el = h('div.logview',
     h('div.row.log-tools', tools, grep, h('span.spacer'), info, wrapBtn, followBtn, dl),

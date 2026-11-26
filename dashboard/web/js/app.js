@@ -1,13 +1,13 @@
-import { h, clear, icon, toast, modal, autoPending, nextRun } from './ui.js';
+import { h, clear, icon, toast, modal, autoPending, nextRun, menu, confirmAction } from './ui.js';
 import * as api from './api.js';
-import { renderFleet, addNodeDialog } from './views/fleet.js';
+import { renderFleet } from './views/fleet.js';
 import { renderOverview } from './views/overview.js';
 import { renderUpdates } from './views/updates.js';
-import { renderDocker } from './views/docker.js';
+import { renderDockerApps, renderDockerImages, renderDockerVolumes, renderDockerSettings } from './views/docker.js';
 import { renderTerminal } from './views/terminal.js';
 import { renderFiles } from './views/files.js';
 import { renderStorage } from './views/storage.js';
-import { renderFeatures } from './views/features.js';
+import { renderNetwork } from './views/network.js';
 import { renderSettings } from './views/settings.js';
 import { renderRollout } from './views/rollout.js';
 import { renderUsers } from './views/users.js';
@@ -21,16 +21,24 @@ import { renderGroup } from './views/group.js';
 const TABS = [
   ['overview', 'Overview', renderOverview],
   ['updates', 'Updates', renderUpdates],
-  ['docker', 'Docker', renderDocker],
+  ['docker', 'Docker', renderGroup([['apps', 'Apps', renderDockerApps], ['backups', 'Backups', renderBackups],
+    ['images', 'Images', renderDockerImages], ['volumes', 'Volumes & networks', renderDockerVolumes], ['settings', 'Settings', renderDockerSettings]])],
   ['files', 'Files', renderGroup([['files', 'Files', renderFiles], ['shares', 'Network shares', renderStorage]])],
-  ['backup', 'Backup', renderGroup([['backups', 'Backups', renderBackups], ['export', 'Export & import', renderExport]])],
+  ['network', 'Network', renderNetwork],
+  ['system', 'System', renderGroup([['general', 'General', renderSettings], ['users', 'Users', renderUsers],
+    ['logs', 'Logs', renderLogs], ['export', 'Export & import', renderExport]])],
   ['terminal', 'Terminal', renderTerminal],
-  ['system', 'System', renderGroup([['settings', 'Settings', renderSettings], ['users', 'Users', renderUsers],
-    ['features', 'Features', renderFeatures], ['logs', 'Logs', renderLogs], ['activity', 'Activity', renderActivity]])],
 ];
 
-// Tabs that became sub-tabs, so old links and bookmarks still land in the right place.
-const ALIASES = { storage: 'files/shares', logs: 'system/logs', activity: 'system/activity', users: 'system/users', features: 'system/features', settings: 'system/settings' };
+// Pages that moved, so old links and bookmarks still land in the right place. Keys are a tab
+// or tab/sub-tab; '#/activity' is the sidebar page, filtered to the node.
+const ALIASES = {
+  storage: 'files/shares', logs: 'system/logs', users: 'system/users',
+  settings: 'system/general', 'system/settings': 'system/general',
+  features: 'updates', 'system/features': 'updates',
+  backup: 'docker/backups', 'backup/backups': 'docker/backups', 'backup/export': 'system/export',
+  activity: '#/activity', 'system/activity': '#/activity',
+};
 
 const root = document.getElementById('root');
 const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null };
@@ -103,9 +111,9 @@ function showApp() {
       h('a.side-link', { href: '#/', 'data-route': 'fleet' }, icon('grid', 16), h('span.name', 'All nodes')),
       h('a.side-link', { href: '#/cluster', 'data-route': 'cluster' }, icon('cluster', 16), h('span.name', 'Cluster')),
       h('a.side-link', { href: '#/integrations', 'data-route': 'integrations' }, icon('plug', 16), h('span.name', 'Integrations')),
+      h('a.side-link', { href: '#/activity', 'data-route': 'activity' }, icon('history', 16), h('span.name', 'Activity')),
       h('div.side-label', 'Nodes'),
       nav,
-      h('button.side-link', { onclick: () => addNodeDialog(refreshNodes) }, icon('plus', 16), h('span.name', 'Add node')),
       h('div.side-foot',
         h('button.profile-btn', { onclick: profileDialog, title: 'Profile picture (Gravatar)' },
           state.avatarEl = avatar(state.me.user, state.me.gravatar),
@@ -219,9 +227,10 @@ function renderNav() {
       h('span.dot', { class: cls, 'aria-label': label }), h('span.name', n.name),
       n.summary?.updateAvailable && !autoPending(n.summary) ? h('span.badge.update', { title: 'OS update available' }, '') : null);
   }));
-  shell.app.querySelector('[data-route=fleet]').classList.toggle('active', !cur.id && !cur.update && !cur.integrations && !cur.cluster);
+  shell.app.querySelector('[data-route=fleet]').classList.toggle('active', !cur.id && !cur.update && !cur.integrations && !cur.cluster && !cur.activity);
   shell.app.querySelector('[data-route=cluster]').classList.toggle('active', !!cur.cluster);
   shell.app.querySelector('[data-route=integrations]').classList.toggle('active', !!cur.integrations);
+  shell.app.querySelector('[data-route=activity]').classList.toggle('active', !!cur.activity);
 }
 
 function findNode(id) {
@@ -244,17 +253,38 @@ function drawHead() {
       : n.local ? h('span.badge', 'main node') : h('span.faint', `· ${n.address || ''}`)));
 }
 
+// The node's ⋯ menu in its title bar: reboot and shut down.
+function nodeMenu(n) {
+  if (n.absent) return null;
+  const nodeApi = api.node(n.id);
+  const power = (label, action, msg) => async () => {
+    if (!await confirmAction(`${label} ${n.name}`, msg, label)) return;
+    try { await nodeApi.post(`/power/${action}`); toast(`${n.name}: ${label.toLowerCase()} started.`); } catch (e) { toast(e.message, true); }
+  };
+  return h('div.page-actions', menu([
+    { label: 'Reboot…', icon: 'refresh', onclick: power('Reboot', 'reboot', `Reboot ${n.name} now? Containers with a restart policy come back up after it.`) },
+    { label: 'Shut down…', icon: 'power', danger: true, onclick: power('Shut down', 'poweroff', `Shut ${n.name} down? You'll need physical or hypervisor access to turn it back on.`) },
+  ], `Actions for ${n.name}`));
+}
+
 function parseRoute() {
   if (/^#\/update\b/.test(location.hash)) return { id: null, update: true };
   if (/^#\/integrations\b/.test(location.hash)) return { id: null, integrations: true };
   if (/^#\/cluster\b/.test(location.hash)) return { id: null, cluster: true };
-  const m = location.hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (/^#\/activity\b/.test(location.hash)) return { id: null, activity: true, query };
+  const m = location.hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
   if (!m) return { id: null };
   const r = { id: decodeURIComponent(m[1]), tab: m[2] || 'overview', sub: m[3] || '', query };
-  if (ALIASES[r.tab]) {
-    [r.tab, r.sub] = ALIASES[r.tab].split('/');
-    r.moved = `#/n/${m[1]}/${ALIASES[m[2]]}${query.size ? `?${query}` : ''}`;
+  const to = ALIASES[`${r.tab}/${r.sub}`] || ALIASES[r.tab];
+  if (to?.startsWith('#/')) {
+    // A page that left the node tabs: keep the node as a filter.
+    query.set('node', r.id);
+    r.moved = `${to}?${query}`;
+    r.away = true;
+  } else if (to) {
+    [r.tab, r.sub = ''] = to.split('/');
+    r.moved = `#/n/${m[1]}/${to}${query.size ? `?${query}` : ''}`;
   }
   return r;
 }
@@ -290,6 +320,11 @@ function route() {
     state.cleanup = renderCluster(main, { menuButton });
     return;
   }
+  if (r.activity) {
+    state.cleanup = renderActivity(main, { menuButton, nodes: () => state.nodes, query: r.query });
+    return;
+  }
+  if (r.away) { location.replace(r.moved); return; }
   if (!r.id) {
     state.cleanup = renderFleet(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
     return;
@@ -299,7 +334,7 @@ function route() {
   const tab = TABS.find((t) => t[0] === r.tab) || TABS[0];
   const body = h('div');
   clear(main,
-    h('div.page-head', h('div.row', menuButton(), shell.head = h('div'))),
+    h('div.page-head', h('div.row', menuButton(), shell.head = h('div')), nodeMenu(n)),
     h('div.tabs', { role: 'tablist' }, TABS.map(([id, name]) =>
       h('a.tab', { href: `#/n/${encodeURIComponent(r.id)}/${id}`, role: 'tab', class: id === tab[0] ? 'active' : '',
         'aria-selected': String(id === tab[0]) }, name))),

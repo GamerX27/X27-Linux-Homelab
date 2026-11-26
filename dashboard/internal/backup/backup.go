@@ -26,7 +26,7 @@ import (
 
 const (
 	DefaultKeep = 7
-	notifyCmd   = "/usr/libexec/autoupdate-notify" // Gotify, set up under Features
+	notifyCmd   = "/usr/libexec/autoupdate-notify" // Gotify, set up under Updates
 )
 
 var ErrRunning = errors.New("a backup is already running on this node")

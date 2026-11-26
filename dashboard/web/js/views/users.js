@@ -1,12 +1,16 @@
-import { h, clear, busy, switchEl, confirmAction, toast, modal, menu } from '../ui.js';
+import { h, clear, busy, switchEl, confirmAction, toast, modal, menu, card, table } from '../ui.js';
+import { featureCards } from './features.js';
 
 const shellName = (p) => p.split('/').pop();
 
 // Regular users (UID 1000+): groups, login shell, password, lock. wheel is what the
 // dashboard login needs; docker is what running docker without sudo needs.
 export function renderUsers(el, { api, node }) {
-  const content = h('div.stack', h('div.card.empty', 'Loading…'));
-  clear(el, content);
+  const content = h('div.card-slot', h('div.card.empty', 'Loading…'));
+  // The boot services that set every regular user's groups and shell.
+  const boot = featureCards(api, node, { services: ['docker-group', 'fish-default-shell'], title: 'At every boot',
+    intro: 'Services that set things for all regular users when the node starts. Changes made in the table above stay either way.' });
+  clear(el, h('div.stack', content, boot));
 
   async function load() {
     try { draw(await api.get('/users')); } catch (e) { clear(content, h('div.notice.warn', e.message)); }
@@ -38,7 +42,7 @@ export function renderUsers(el, { api, node }) {
     const pw2 = h('input', { type: 'password', autocomplete: 'new-password' });
     const err = h('div.error-text');
     await modal(`Password for ${u.name}`, h('div.stack', h('label.field', 'New password', pw), h('label.field', 'Again', pw2),
-      h('p.faint', { style: { margin: 0 } }, 'Used for SSH, sudo and this dashboard. At least 8 characters.'), err), [
+      h('p.faint', 'Used for SSH, sudo and this dashboard. At least 8 characters.'), err), [
       { label: 'Cancel', value: null },
       { label: 'Set password', class: 'primary', onclick: async () => {
         if (pw.value !== pw2.value) { err.textContent = 'The passwords don\'t match.'; return false; }
@@ -50,7 +54,7 @@ export function renderUsers(el, { api, node }) {
   async function deleteDialog(u) {
     const home = h('input', { type: 'checkbox' });
     const v = await modal(`Delete ${u.name}`, h('div.stack',
-      h('p.muted', { style: { margin: 0 } }, `${u.name} can't log in anymore. Their containers keep running; apps in `, h('code', `${u.home}/docker`),
+      h('p.muted', `${u.name} can't log in anymore. Their containers keep running; apps in `, h('code', `${u.home}/docker`),
         ' stay unless you delete the home folder too.'),
       h('label.check-row', home, h('span', 'Also delete ', h('code', u.home), ' (files, apps, backups). This can\'t be undone.'))), [
       { label: 'Cancel', value: null },
@@ -116,14 +120,12 @@ export function renderUsers(el, { api, node }) {
           { label: 'Delete…', danger: true, hidden: self, onclick: () => deleteDialog(u) },
         ], `Actions for ${u.name}`)));
     });
-    clear(content,
-      h('div.card',
-        h('div.card-head', h('h2', 'Users'), h('button.btn.primary', { onclick: () => addDialog(shells) }, 'Add user')),
-        h('p.muted', { style: { marginTop: 0 } }, `Regular users on ${node.name}. `, h('strong', 'wheel'), ' can use sudo and log in here; ',
-          h('strong', 'docker'), ' can run docker without sudo. Changes you make here stay: the boot services don\'t add users back.'),
-        users.length ? h('div.table-wrap', h('table',
-          h('thead', h('tr', h('th', 'User'), h('th', 'UID'), h('th', 'wheel'), h('th', 'docker'), h('th', 'Shell'), h('th', ''))),
-          h('tbody', rows))) : h('div.faint', 'No regular users.')));
+    clear(content, card({
+      title: 'Users',
+      actions: h('button.btn.primary', { onclick: () => addDialog(shells) }, 'Add user…'),
+      intro: [`Regular users on ${node.name}. `, h('strong', 'wheel'), ' can use sudo and log in here; ',
+        h('strong', 'docker'), ' can run docker without sudo.'],
+    }, table(['User', 'UID', 'wheel', 'docker', 'Shell', ''], rows, 'No regular users.')));
   }
 
   load();

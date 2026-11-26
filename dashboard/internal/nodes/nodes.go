@@ -96,7 +96,7 @@ func (s *Store) List() []Node {
 	return append([]Node(nil), s.nodes...)
 }
 
-// Import adds nodes from an export (Backup → Export & import). One whose id or address is
+// Import adds nodes from an export (System → Export & import). One whose id or address is
 // already paired is skipped, so the entry in use wins; it returns how many were added.
 func (s *Store) Import(list []Node) (int, error) {
 	s.mu.Lock()

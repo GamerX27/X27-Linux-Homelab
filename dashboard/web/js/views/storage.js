@@ -1,4 +1,4 @@
-import { h, clear, busy, switchEl, confirmAction, toast, modal, menu, meter, bytes, modalOpen, menuOpen } from '../ui.js';
+import { h, clear, busy, switchEl, confirmAction, toast, modal, menu, meter, bytes, modalOpen, menuOpen, card, emptyState } from '../ui.js';
 
 const VERSIONS = { nfs: ['4.2', '4.1', '4', '3'], smb: ['3.1.1', '3.0', '2.1'] };
 const STATES = {
@@ -85,7 +85,7 @@ export async function shareDialog({ m, title, people = [], exports, test, save, 
     version.value = VERSIONS[type].includes(cur) ? cur : '';
     const p = `/var/mnt/${mountName(name.value) || '<name>'}`;
     where.textContent = p;
-    compose.textContent = `- ${p}:/data`;
+    compose.textContent = `- ${p}:/${mountName(name.value) || '<name>'}`; // the same line as the editor and Cluster insert
   }
   guest.addEventListener('change', sync);
   name.addEventListener('input', sync);
@@ -117,7 +117,7 @@ export async function shareDialog({ m, title, people = [], exports, test, save, 
     h('label.check-row', dockerWaits, h('span', h('strong', 'Docker waits for this share at boot'),
       h('span.muted', ' · so containers never see the empty folder underneath. If the server is down, Docker starts up to 45 s later, without it. Applies from the next boot.'))),
     extra?.el || null,
-    h('p.faint', { style: { margin: 0 } }, 'Mounted at ', where, '. In a compose file: ', h('code', 'volumes:'), ' ', compose),
+    h('p.faint', 'Mounted at ', where, '. In a compose file: ', h('code', 'volumes:'), ' ', compose),
     result, err);
   const full = () => ({ ...body(), ...(extra?.body?.() || {}) });
 
@@ -201,7 +201,7 @@ export function renderStorage(el, { api, node }) {
     const up = m.state === 'mounted' || m.state === 'mounting';
     return h('tr',
       h('td', h('a.share-name', { href: browse(m), title: `Browse ${m.mountPoint}` }, m.name),
-        m.cluster ? h('a.badge', { href: '#/cluster', title: 'The main node mounts this share on several nodes; change it on the Cluster page.', style: { marginLeft: '6px' } }, 'Managed by Cluster') : null,
+        m.cluster ? h('a.badge.gap-left', { href: '#/cluster', title: 'The main node mounts this share on several nodes; change it on the Cluster page.' }, 'Managed by Cluster') : null,
         h('div.sub.mono.mount-point', m.mountPoint), h('div.sub.mono.phone-share', source(m))),
       h('td.col-share', h('span.mono', source(m)),
         h('div.sub', [m.type.toUpperCase() + (m.version ? ` ${m.version}` : ''), m.readOnly ? 'read-only' : null,
@@ -225,16 +225,17 @@ export function renderStorage(el, { api, node }) {
   }
 
   function draw(mounts) {
-    clear(content,
-      h('div.card',
-        h('div.card-head', h('h2', 'Network shares'), h('button.btn.primary', { onclick: () => mountDialog(null) }, 'Add share')),
-        h('p.muted', { style: { marginTop: 0 } }, `NFS and SMB shares from a NAS or another computer, mounted on ${node.name} under `,
-          h('code', '/var/mnt'), '. Give containers the folder as a volume. Mounts stay across reboots and OS updates; a server that\'s down never stops the node from booting. ',
-          'To mount one share on several nodes at the same path, add it under ', h('a', { href: '#/cluster' }, 'Cluster'), ' instead.'),
-        mounts.length ? h('div.table-wrap', h('table.mounts-table',
-          h('thead', h('tr', h('th', 'Name'), h('th.col-share', 'Share'), h('th', 'Status'), h('th.col-usage', 'Space'), h('th', 'At boot'), h('th', ''))),
-          h('tbody', mounts.map(row))))
-          : h('div.empty', 'No shares yet. ', h('button.btn.small', { onclick: () => mountDialog(null) }, 'Add one'))));
+    clear(content, card({
+      title: 'Network shares',
+      actions: h('button.btn.primary', { onclick: () => mountDialog(null) }, 'Add share…'),
+      intro: ['NFS and SMB shares mounted on ', node.name, ' under ', h('code', '/var/mnt'), ', for your containers. For the same share on several nodes, use ',
+        h('a', { href: '#/cluster' }, 'Cluster'), '.'],
+      help: h('p', 'Give containers the folder as a volume. Mounts stay across reboots and OS updates; a server that\'s down never stops the node from booting.'),
+    },
+    mounts.length ? h('div.table-wrap', h('table.mounts-table',
+      h('thead', h('tr', h('th', 'Name'), h('th.col-share', 'Share'), h('th', 'Status'), h('th.col-usage', 'Space'), h('th', 'At boot'), h('th', ''))),
+      h('tbody', mounts.map(row))))
+      : emptyState('No shares yet.', h('button.btn.small', { onclick: () => mountDialog(null) }, 'Add one…'))));
   }
 
   load();
