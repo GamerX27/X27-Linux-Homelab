@@ -852,3 +852,8 @@ img.thumb.broken { visibility: hidden; }
 @media (max-width: 560px) { .files-tools .filter-input { width: 150px !important; order: 0; flex: none; } }
 /* Phones tap to open (no double-click), so the toolbar may wrap instead of scrolling */
 @media (max-width: 560px) { .files-tools { flex-wrap: wrap; overflow: visible; min-height: 0; } }
+/* What follows the pointer while dragging files: off-screen until the browser snapshots it */
+.drag-chip { position: fixed; top: -1000px; left: -1000px; display: inline-flex; align-items: center; gap: 8px; max-width: 260px;
+  padding: 6px 12px 6px 8px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--accent);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .25); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.drag-chip span:last-child { overflow: hidden; text-overflow: ellipsis; }

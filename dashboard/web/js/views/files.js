@@ -381,6 +381,13 @@ export function renderFiles(el, { api: nodeApi, node, query }) {
     ev.dataTransfer.effectAllowed = 'copyMove';
     ev.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ node: node.id, root, dir, names }));
     ev.dataTransfer.setData('text/plain', names.map((n) => fullPath(join(dir, n))).join('\n'));
+    // A small label to drag instead of the whole row: the item's icon and name, or a count.
+    const first = entryOf(names[0]);
+    const chip = h('div.drag-chip', first ? fileIcon(first, 16) : null,
+      h('span', names.length === 1 ? names[0] : plural(names.length, 'item')));
+    document.body.append(chip);
+    ev.dataTransfer.setDragImage(chip, 14, 14);
+    setTimeout(() => chip.remove(), 0);
   });
   listBox.addEventListener('dragend', () => { dragging = null; listBox.querySelectorAll('.drop-target').forEach((x) => x.classList.remove('drop-target')); });
 
