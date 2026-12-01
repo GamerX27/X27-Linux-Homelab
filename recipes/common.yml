@@ -59,6 +59,7 @@ modules:
         - fish-default-shell.service
         - docker-group.service
         - autoupdate-verify.service
+        - x27-boot-ok.service
       # Runs `bootc upgrade`, which fails without podman (see above).
       masked:
         - bootc-fetch-apply-updates.timer

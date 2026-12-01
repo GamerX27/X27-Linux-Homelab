@@ -1,0 +1,13 @@
+[Unit]
+Description=X27-Linux Homelab: mark this boot as good for the boot fallback
+Documentation=file:/usr/libexec/x27-boot-fallback
+ConditionPathExists=/run/ostree-booted
+
+# Clears x27_boot_try in GRUB's environment once the system is up, so GRUB doesn't fall back
+# to the previous image on the next boot. Also keeps /boot/grub2/custom.cfg up to date.
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/x27-boot-fallback ok
+
+[Install]
+WantedBy=multi-user.target
