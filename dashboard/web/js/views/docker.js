@@ -101,10 +101,14 @@ export function showUpdateLog(api, title = 'Update log') {
 // Docker's sub-tabs. They share one renderer, which shows the section it's given; the
 // group puts its filter, refresh and New stack next to the sub-tab pills (ctx.tools).
 export const renderDockerApps = (el, ctx) => renderDocker(el, ctx, 'Apps');
+// One node's apps on the Apps page, which lists every node. view: { filter (a shared filter
+// input), onlyUpdates () → bool, onCount (shown, total) }. Compact: the update strip shows only
+// when there's something to say, and the "new stacks go in" hint is left out.
+export const renderNodeApps = (el, ctx) => renderDocker(el, { ...ctx, compact: true }, 'Apps');
 export const renderDockerImages = (el, ctx) => renderDocker(el, ctx, 'Images');
 export const renderDockerVolumes = (el, ctx) => renderDocker(el, ctx, 'Volumes');
 
-function renderDocker(el, { api, node, getNode, refreshNodes, tools }, section) {
+function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compact }, section) {
   let timer, stopped = false;
   let watching = null, dismissed = null; // job IDs: the one to toast when it ends, the hidden result
   const stackWatch = new Set(); // stack job IDs started here, toasted when they end
@@ -119,12 +123,16 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools }, section) 
   };
   const expanded = new Map(); // group key → open? (only once the user toggled it)
   const body = h('div.stack');
-  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
+  const filter = view?.filter || h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
+  const onFilter = () => { if (data.containers) draw(); };
+  if (view?.filter) view.filter.addEventListener('input', onFilter);
   const newStackBtn = h('button.btn.primary', { onclick: () =>
     openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }) }, icon('plus', 15), 'New stack');
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
-  const toolEls = [filter, refreshBtn, section === 'Apps' ? newStackBtn : null];
-  if (tools) { clear(tools, toolEls); clear(el, body); }
+  const toolEls = [view?.filter ? null : filter, refreshBtn, section === 'Apps' ? newStackBtn : null];
+  // On the Apps page the page has the filter and New app, and each node refreshes on its own.
+  if (compact) clear(el, body);
+  else if (tools) { clear(tools, toolEls); clear(el, body); }
   else clear(el, h('div.stack', h('div.row', h('span.spacer'), toolEls), body));
 
   async function load() {
@@ -285,13 +293,17 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools }, section) 
 
     const pending = groups.map((g) => ({ label: g.stack?.name || 'standalone', names: outdated(g.containers, upd) }))
       .filter((p) => p.names.length);
-    const visible = groups.filter((g) => match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image)));
+    const visible = groups.filter((g) => match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image))
+      && (!view?.onlyUpdates?.() || outdated(g.containers, upd).length));
+    view?.onCount?.(visible.length, groups.length);
+    const u = data.updates || {};
+    const strip = !compact || jobRunning(u.job) || u.checking || u.error || pending.length || (u.job && u.job.id !== dismissed && u.job.phase === 'failed');
     clear(body,
-      updateStrip(pending),
+      strip ? updateStrip(pending) : null,
       visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
         : h('div.card.empty', stacks.length || cs.length ? 'Nothing matches the filter.'
           : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
-      h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
+      compact ? null : h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
   }
 
   function groupEl(g, upd) {
@@ -600,7 +612,10 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools }, section) 
   // Redraw when the node list (and so this node's address) arrives or changes.
   const onNodes = () => { if (!menuOpen() && !modalOpen() && data.containers) draw(); };
   document.addEventListener('nodes', onNodes);
-  return () => { stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes); };
+  return () => {
+    stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes);
+    if (view?.filter) view.filter.removeEventListener('input', onFilter);
+  };
 }
 
 // ---- Docker → Settings: the engine itself, and where New stack finds its presets ------------

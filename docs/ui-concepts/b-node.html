@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Concept B: Node</title><link rel="stylesheet" href="concept.css"></head>
+<body><div class="app">
+<aside class="side">
+  <div class="brand"><i></i>Homelab</div>
+  <a class="item" href="b-home.html"><span class="ico"></span>Overview</a>
+  <a class="item" href="#"><span class="ico"></span>Updates<span class="count">2</span></a>
+  <div class="label">Nodes</div>
+  <a class="item" href="b-node.html"><span class="dot"></span>main-server</a>
+  <a class="item active" href="b-node.html"><span class="dot"></span>docker-01</a>
+  <a class="item" href="b-node.html"><span class="dot"></span>git-server</a>
+  <a class="item" href="b-node.html"><span class="dot"></span>media</a>
+  <div class="label">Cluster</div>
+  <a class="item" href="#"><span class="ico"></span>Highly available apps</a>
+  <a class="item" href="#"><span class="ico"></span>Shared storage</a>
+  <div class="grow"></div>
+  <a class="item" href="#"><span class="ico"></span>Settings</a>
+  <div class="foot">admin · dashboard 2026.12.01</div>
+</aside>
+<main>
+  <div class="head">
+    <div><div class="crumbs"><a href="b-home.html">Overview</a> › docker-01</div><h1>docker-01 <span class="dot" style="vertical-align:middle"></span></h1>
+      <div class="sub">192.168.1.20 · X27-Linux Homelab 45 (2026.12.01) · up 5 h</div></div>
+    <div class="spacer"></div>
+    <button class="btn">Terminal</button><button class="btn">Reboot…</button><button class="btn ghost">⋯</button>
+  </div>
+  <div class="subnav">
+    <nav>
+      <div class="grp">Apps</div>
+      <a class="active" href="#">Running apps <span class="pill warn" style="float:right">1</span></a>
+      <a href="#">Backups</a>
+      <a href="#">Images</a>
+      <a href="#">Volumes &amp; networks</a>
+      <div class="grp">Files</div>
+      <a href="#">Browse files</a>
+      <a href="#">Network shares</a>
+      <div class="grp">System</div>
+      <a href="#">Health</a>
+      <a href="#">OS updates</a>
+      <a href="#">Network &amp; remote access</a>
+      <a href="#">Users</a>
+      <a href="#">Logs</a>
+      <a href="#">Settings</a>
+    </nav>
+    <section>
+      <div class="head" style="margin-bottom:12px"><h2 style="margin:0;font-size:17px">Running apps</h2><span class="spacer"></span>
+        <button class="btn small">Update all (1)</button><button class="btn small primary">+ New app</button></div>
+      <div class="card"><table>
+        <tr><th>App</th><th>Status</th><th>Containers</th><th>Last backup</th><th></th></tr>
+        <tr class="click"><td><b>homepage</b> <span class="pill warn">update</span></td><td><span class="dot"></span> Running</td><td>1/1</td><td class="muted">today 03:00</td><td><button class="btn small">Update</button> ⋯</td></tr>
+        <tr class="click"><td><b>vaultwarden</b> <span class="pill">HA</span></td><td><span class="dot"></span> Running</td><td>1/1</td><td class="muted">today 03:00</td><td>⋯</td></tr>
+        <tr class="click"><td><b>immich</b></td><td><span class="dot"></span> Running</td><td>4/4</td><td class="muted">today 03:00</td><td>⋯</td></tr>
+        <tr class="click"><td><b>paperless</b></td><td><span class="dot"></span> Running</td><td>3/3</td><td class="muted">today 03:00</td><td>⋯</td></tr>
+        <tr class="click"><td><b>uptime-kuma</b></td><td><span class="dot"></span> Running</td><td>1/1</td><td class="muted">yesterday</td><td>⋯</td></tr>
+      </table></div>
+    </section>
+  </div>
+</main></div></body></html>

@@ -1,6 +1,10 @@
 import { h, clear, icon, toast, modal, autoPending, nextRun, menu, confirmAction } from './ui.js';
 import * as api from './api.js';
-import { renderFleet } from './views/fleet.js';
+import { renderHome } from './views/home.js';
+import { renderApps } from './views/apps.js';
+import { renderNodes, renderUpdatesHub } from './views/fleet.js';
+import { renderStorageHub } from './views/storagehub.js';
+import { renderPrefs } from './views/prefs.js';
 import { renderOverview } from './views/overview.js';
 import { renderUpdates } from './views/updates.js';
 import { renderDockerApps, renderDockerImages, renderDockerVolumes, renderDockerSettings } from './views/docker.js';
@@ -101,14 +105,17 @@ let shell;
 function showApp() {
   const nav = h('nav.side-nodes');
   const main = h('main.main');
-  const themeSel = h('select', { 'aria-label': 'Theme', style: { width: 'auto', padding: '2px 6px' },
-    onchange: () => { try { localStorage.setItem('theme', themeSel.value); } catch {} applyTheme(themeSel.value); } },
-    ['auto', 'light', 'dark'].map((t) => h('option', { value: t }, t[0].toUpperCase() + t.slice(1))));
-  themeSel.value = savedTheme();
+  const themeSel = themeSelect();
   const app = h('div.app',
     h('aside.sidebar',
       h('div.brand', icon('server', 22), 'Homelab'),
-      h('a.side-link', { href: '#/', 'data-route': 'fleet' }, icon('grid', 16), h('span.name', 'All nodes')),
+      h('div.side-label', 'Global'),
+      h('a.side-link', { href: '#/', 'data-route': 'home' }, icon('home', 16), h('span.name', 'Home')),
+      h('a.side-link', { href: '#/apps', 'data-route': 'apps' }, icon('grid', 16), h('span.name', 'Apps')),
+      h('a.side-link', { href: '#/nodes', 'data-route': 'nodes' }, icon('server', 16), h('span.name', 'Nodes')),
+      h('a.side-link', { href: '#/storage', 'data-route': 'storage' }, icon('folder', 16), h('span.name', 'Storage & backups')),
+      h('a.side-link', { href: '#/updates', 'data-route': 'updates' }, icon('download', 16), h('span.name', 'Updates')),
+      h('a.side-link', { href: '#/settings', 'data-route': 'settings' }, icon('pencil', 16), h('span.name', 'Settings')),
       h('a.side-link', { href: '#/cluster', 'data-route': 'cluster' }, icon('cluster', 16), h('span.name', 'Cluster')),
       h('a.side-link', { href: '#/integrations', 'data-route': 'integrations' }, icon('plug', 16), h('span.name', 'Integrations')),
       h('a.side-link', { href: '#/activity', 'data-route': 'activity' }, icon('history', 16), h('span.name', 'Activity')),
@@ -134,6 +141,15 @@ function showApp() {
   clearInterval(state.nodesTimer);
   state.nodesTimer = setInterval(refreshNodes, 15000);
   route();
+}
+
+// Theme selector element for account settings
+function themeSelect() {
+  const sel = h('select', { 'aria-label': 'Theme', style: { width: 'auto', padding: '2px 6px' },
+    onchange: () => { try { localStorage.setItem('theme', sel.value); } catch {} applyTheme(sel.value); } },
+    ['auto', 'light', 'dark'].map((t) => h('option', { value: t }, t[0].toUpperCase() + t.slice(1))));
+  sel.value = savedTheme();
+  return sel;
 }
 
 // Gravatar picture, or the user's initials when there's none (d=404 makes Gravatar fail
@@ -227,7 +243,12 @@ function renderNav() {
       h('span.dot', { class: cls, 'aria-label': label }), h('span.name', n.name),
       n.summary?.updateAvailable && !autoPending(n.summary) ? h('span.badge.update', { title: 'OS update available' }, '') : null);
   }));
-  shell.app.querySelector('[data-route=fleet]').classList.toggle('active', !cur.id && !cur.update && !cur.integrations && !cur.cluster && !cur.activity);
+  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.integrations && !cur.cluster && !cur.activity && !cur.apps && !cur.nodes && !cur.storageHub && !cur.updatesHub && !cur.settings);
+  shell.app.querySelector('[data-route=apps]').classList.toggle('active', !!cur.apps);
+  shell.app.querySelector('[data-route=nodes]').classList.toggle('active', !!cur.nodes);
+  shell.app.querySelector('[data-route=storage]').classList.toggle('active', !!cur.storageHub);
+  shell.app.querySelector('[data-route=updates]').classList.toggle('active', !!cur.updatesHub);
+  shell.app.querySelector('[data-route=settings]').classList.toggle('active', !!cur.settings);
   shell.app.querySelector('[data-route=cluster]').classList.toggle('active', !!cur.cluster);
   shell.app.querySelector('[data-route=integrations]').classList.toggle('active', !!cur.integrations);
   shell.app.querySelector('[data-route=activity]').classList.toggle('active', !!cur.activity);
@@ -269,6 +290,17 @@ function nodeMenu(n) {
 
 function parseRoute() {
   if (/^#\/update\b/.test(location.hash)) return { id: null, update: true };
+  if (/^#\/updates\b/.test(location.hash)) return { id: null, updatesHub: true };
+  if (/^#\/storage\b/.test(location.hash)) {
+    const m = location.hash.match(/^#\/storage\/([^?]+)/);
+    return { id: null, storageHub: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? m[1] : 'backups' };
+  }
+  if (/^#\/nodes\b/.test(location.hash)) return { id: null, nodes: true };
+  if (/^#\/apps\b/.test(location.hash)) return { id: null, apps: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
+  if (/^#\/settings\b/.test(location.hash)) {
+    const m = location.hash.match(/^#\/settings\/([^?]*)/);
+    return { id: null, settings: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? decodeURIComponent(m[1]) : '' };
+  }
   if (/^#\/integrations\b/.test(location.hash)) return { id: null, integrations: true };
   if (/^#\/cluster\b/.test(location.hash)) return { id: null, cluster: true };
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
@@ -312,6 +344,27 @@ function route() {
     state.cleanup = renderRollout(main, { menuButton, refreshNodes });
     return;
   }
+  if (r.updatesHub) {
+    state.cleanup = renderUpdatesHub(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
+    return;
+  }
+  if (r.storageHub) {
+    state.cleanup = renderStorageHub(main, { nodes: () => state.nodes, menuButton, query: r.query, sub: r.sub });
+    return;
+  }
+  if (r.nodes) {
+    state.cleanup = renderNodes(main, { nodes: () => state.nodes, refreshNodes, menuButton });
+    return;
+  }
+  if (r.apps) {
+    state.cleanup = renderApps(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query });
+    return;
+  }
+  if (r.settings) {
+    state.cleanup = renderPrefs(main, { menuButton, nodes: () => state.nodes, query: r.query, sub: r.sub, me: state.me,
+      avatar: avatar, profileDialog, themeSelect, logout });
+    return;
+  }
   if (r.integrations) {
     state.cleanup = renderIntegrations(main, { menuButton });
     return;
@@ -326,7 +379,7 @@ function route() {
   }
   if (r.away) { location.replace(r.moved); return; }
   if (!r.id) {
-    state.cleanup = renderFleet(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
+    state.cleanup = renderHome(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
     return;
   }
   if (r.moved) history.replaceState(null, '', r.moved); // no hashchange: render it here

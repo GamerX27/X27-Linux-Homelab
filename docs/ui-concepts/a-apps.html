@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Concept A: Apps</title><link rel="stylesheet" href="concept.css"></head>
+<body><div class="app">
+<aside class="side">
+  <div class="brand"><i></i>Homelab</div>
+  <a class="item" href="a-home.html"><span class="ico"></span>Home</a>
+  <a class="item active" href="a-apps.html"><span class="ico"></span>Apps<span class="count">2</span></a>
+  <a class="item" href="#"><span class="ico"></span>Nodes</a>
+  <a class="item" href="#"><span class="ico"></span>Storage &amp; backups</a>
+  <a class="item" href="#"><span class="ico"></span>Updates</a>
+  <div class="grow"></div>
+  <a class="item" href="#"><span class="ico"></span>Settings</a>
+  <div class="foot">admin · dashboard 2026.12.01</div>
+</aside>
+<main>
+  <div class="head">
+    <div><h1>Apps</h1><div class="sub">Every app on every node, in one list</div></div>
+    <div class="spacer"></div>
+    <a class="search" href="search.html">Filter apps…<kbd>/</kbd></a>
+    <button class="btn primary">+ New app</button>
+  </div>
+  <div class="row" style="display:flex;gap:6px;margin-bottom:14px">
+    <span class="pill blue">All 32</span><span class="pill">Updates 2</span><span class="pill">Stopped 0</span><span class="pill">Highly available 3</span>
+    <span class="spacer"></span><span class="muted small">Group by: node ▾</span>
+  </div>
+  <div class="card">
+    <table>
+      <tr><th>App</th><th>Node</th><th>Status</th><th>Containers</th><th>Last backup</th><th></th></tr>
+      <tr class="click"><td><b>homepage</b> <span class="pill warn">update</span></td><td>docker-01</td><td><span class="dot"></span> Running</td><td>1/1</td><td class="muted">today 03:00</td><td><button class="btn small">Update</button> <span class="muted">⋯</span></td></tr>
+      <tr class="click"><td><b>arr-stack</b> <span class="pill warn">update</span></td><td>media</td><td><span class="dot"></span> Running</td><td>6/6</td><td class="muted">today 03:00</td><td><button class="btn small">Update</button> <span class="muted">⋯</span></td></tr>
+      <tr class="click"><td><b>nextcloud</b> <span class="pill">HA</span></td><td>main-server</td><td><span class="dot"></span> Running</td><td>3/3</td><td class="muted">today 03:00</td><td><span class="muted">⋯</span></td></tr>
+      <tr class="click"><td><b>gitea</b></td><td>git-server</td><td><span class="dot"></span> Running</td><td>2/2</td><td class="muted">today 03:00</td><td><span class="muted">⋯</span></td></tr>
+      <tr class="click"><td><b>jellyfin</b></td><td>media</td><td><span class="dot"></span> Running</td><td>1/1</td><td class="muted">yesterday</td><td><span class="muted">⋯</span></td></tr>
+      <tr class="click"><td><b>vaultwarden</b> <span class="pill">HA</span></td><td>docker-01</td><td><span class="dot"></span> Running</td><td>1/1</td><td class="muted">today 03:00</td><td><span class="muted">⋯</span></td></tr>
+    </table>
+  </div>
+  <p class="muted small" style="margin-top:12px">The ⋯ menu holds everything for one app: logs, edit compose, back up, move to another node, make highly available.</p>
+</main></div></body></html>

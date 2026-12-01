@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Concept A: Home</title><link rel="stylesheet" href="concept.css"></head>
+<body><div class="app">
+<aside class="side">
+  <div class="brand"><i></i>Homelab</div>
+  <a class="item active" href="a-home.html"><span class="ico"></span>Home</a>
+  <a class="item" href="a-apps.html"><span class="ico"></span>Apps<span class="count">2</span></a>
+  <a class="item" href="#"><span class="ico"></span>Nodes</a>
+  <a class="item" href="#"><span class="ico"></span>Storage &amp; backups</a>
+  <a class="item" href="#"><span class="ico"></span>Updates</a>
+  <div class="grow"></div>
+  <a class="item" href="#"><span class="ico"></span>Settings</a>
+  <div class="foot">admin · dashboard 2026.12.01</div>
+</aside>
+<main>
+  <div class="head">
+    <div><h1>Home</h1><div class="sub">4 nodes · 32 apps</div></div>
+    <div class="spacer"></div>
+    <a class="search" href="search.html">Search apps, nodes, settings…<kbd>Ctrl K</kbd></a>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="title">Needs your attention <span class="pill warn">2</span></div>
+    <div class="attention"><span class="dot warn"></span>
+      <div class="what"><b>2 app updates</b><span class="muted small">homepage on docker-01 · gluetun on media</span></div>
+      <a class="btn" href="a-apps.html">Review</a><button class="btn primary">Update both</button></div>
+    <div class="attention"><span class="dot"></span>
+      <div class="what"><b>OS is up to date on all nodes</b><span class="muted small">Next check tonight at 04:00</span></div></div>
+  </div>
+
+  <div class="card">
+    <div class="title">Nodes<span class="spacer"></span><button class="btn small ghost">+ Add node</button></div>
+    <table>
+      <tr><th>Name</th><th>Status</th><th>CPU</th><th>Memory</th><th>Apps</th><th></th></tr>
+      <tr class="click"><td><b>main-server</b> <span class="pill">main</span></td><td><span class="dot"></span> Online</td>
+        <td><span class="bar"><i style="width:4%"></i></span>1%</td><td><span class="bar"><i style="width:31%"></i></span>31%</td><td>11 running</td><td class="muted">›</td></tr>
+      <tr class="click"><td><b>docker-01</b></td><td><span class="dot"></span> Online</td>
+        <td><span class="bar"><i style="width:3%"></i></span>1%</td><td><span class="bar"><i style="width:49%"></i></span>49%</td><td>10 running <span class="pill warn">1 update</span></td><td class="muted">›</td></tr>
+      <tr class="click"><td><b>git-server</b></td><td><span class="dot"></span> Online</td>
+        <td><span class="bar"><i style="width:5%"></i></span>2%</td><td><span class="bar"><i style="width:35%"></i></span>35%</td><td>4 running</td><td class="muted">›</td></tr>
+      <tr class="click"><td><b>media</b></td><td><span class="dot"></span> Online</td>
+        <td><span class="bar"><i style="width:1%"></i></span>0%</td><td><span class="bar"><i style="width:62%"></i></span>62%</td><td>7 running <span class="pill warn">1 update</span></td><td class="muted">›</td></tr>
+    </table>
+  </div>
+</main></div></body></html>
