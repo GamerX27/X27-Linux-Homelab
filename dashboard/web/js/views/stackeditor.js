@@ -1,5 +1,4 @@
 import { h, clear, modal, toast, codeArea, showLiveLog } from '../ui.js';
-import * as mainAPI from '../api.js';
 
 const BLANK = `services:
   app:
@@ -69,7 +68,6 @@ export async function openStackEditor({ api, root, name, onDone }) {
   }
 
   const err = h('pre.output.error-output.hidden');
-  const note = h('div.notice.warn.hidden', { style: { whiteSpace: 'pre-wrap' } });
   const compose = codeArea(files.compose, 20);
   const env = codeArea(files.env || '', 5);
   // What's saved; the dialog asks before closing with anything else in the editors.
@@ -81,36 +79,6 @@ export async function openStackEditor({ api, root, name, onDone }) {
   const showPath = () => { pathHint.textContent = `${root}/${projectName(nameInput.value) || '<name>'}/compose.yml`; };
   nameInput.addEventListener('input', showPath);
   showPath();
-
-  // Presets from the Codeberg repository, loaded by the main node.
-  const presetSel = h('select', h('option', { value: '' }, 'Blank'));
-  const presetInfo = h('span.faint', { style: { fontSize: '12px' } }, 'Loading presets…');
-  if (create) {
-    mainAPI.get('/api/presets').then((r) => {
-      presetSel.append(...r.presets.map((p) => h('option', { value: p.name }, p.name + (p.hasNote ? ' (has notes)' : ''))));
-      clear(presetInfo, 'From ', h('a', { href: r.source, target: '_blank', rel: 'noopener' }, r.source.replace(/^https:\/\//, '')));
-    }).catch((e) => { presetInfo.textContent = `Presets unavailable: ${e.message}`; });
-    presetSel.addEventListener('change', async () => {
-      note.classList.add('hidden');
-      if (!presetSel.value) { compose.value = BLANK; return; }
-      presetSel.disabled = true;
-      try {
-        const f = await mainAPI.get(`/api/presets/${encodeURIComponent(presetSel.value)}`);
-        compose.value = f.compose;
-        if (!nameInput.value || nameInput.dataset.auto === '1') {
-          nameInput.value = projectName(f.name);
-          nameInput.dataset.auto = '1';
-          showPath();
-        }
-        if (f.note?.trim()) {
-          note.textContent = `Notes for ${f.name}:\n${f.note.trim()}`;
-          note.classList.remove('hidden');
-        }
-      } catch (e) { toast(e.message, true); }
-      presetSel.disabled = false;
-    });
-    nameInput.addEventListener('input', () => { nameInput.dataset.auto = ''; });
-  }
 
   // Shares mounted on this node: one line puts the same /var/mnt/<name> path on any node that
   // has the share (every node, for a cluster share).
@@ -138,9 +106,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
 
   const body = h('div.stack', { 'data-wide': '1' },
     create ? h('div.form-grid',
-      h('label.field', 'Start from preset', presetSel, presetInfo),
       h('label.field', 'Name', nameInput, pathHint)) : h('div.faint.mono', files.file),
-    note,
     h('div.row', { style: { justifyContent: 'space-between' } }, h('span.muted', create ? 'compose.yml' : files.file.split('/').pop()), shareSel),
     (compose.setAttribute('aria-label', 'compose.yml'), compose),
     envBox,
@@ -194,7 +160,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
     });
   }
 
-  const v = await modal(create ? 'New stack' : `Edit ${name}`, body, [
+  const v = await modal(create ? 'Custom app' : `Edit ${name}`, body, [
     { label: 'Cancel', value: false },
     { label: 'Save', onclick: save(false) },
     { label: create ? 'Save & start' : 'Save & recreate', class: 'primary', onclick: save(true) },

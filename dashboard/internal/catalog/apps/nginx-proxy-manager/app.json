@@ -1,0 +1,30 @@
+{
+  "name": "Nginx Proxy Manager",
+  "category": "Network",
+  "description": "Put your apps behind nice domain names with free Let's Encrypt certificates, managed from a simple web UI.",
+  "website": "https://nginxproxymanager.com",
+  "options": [
+    {
+      "id": "port",
+      "label": "Admin port",
+      "kind": "port",
+      "default": "81"
+    },
+    {
+      "id": "http",
+      "label": "HTTP port",
+      "kind": "port",
+      "default": "80",
+      "advanced": true
+    },
+    {
+      "id": "https",
+      "label": "HTTPS port",
+      "kind": "port",
+      "default": "443",
+      "advanced": true
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open the admin UI and create the admin user (older versions log in with admin@example.com / changeme). Point your domain's DNS at this node, then add a proxy host per app."
+}

@@ -175,7 +175,7 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 	}
 	l.backups.Server = backup.ServerHooks{Dev: dev, Changed: l.dropAutoupdate}
 	if !dev {
-		// An import that changed the port or presets: after the UI saw the job end.
+		// An import that changed the port: after the UI saw the job end.
 		l.backups.Server.Restart = func() {
 			go func() {
 				time.Sleep(6 * time.Second)
@@ -562,6 +562,7 @@ func (l *Local) Handler() http.Handler {
 	mux.HandleFunc("POST /docker/stacks", func(w http.ResponseWriter, r *http.Request) {
 		saveStack(w, r, "", true)
 	})
+	l.catalogRoutes(mux)
 	mux.HandleFunc("POST /docker/stacks/{name}", func(w http.ResponseWriter, r *http.Request) {
 		saveStack(w, r, r.PathValue("name"), false)
 	})

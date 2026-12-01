@@ -209,7 +209,7 @@ export function renderBackups(el, { api, node, tools }) {
 // ---- Export & import: every app's config and the server's own settings in one file ------
 
 const PARTS = [
-  ['dashboard', 'Dashboard settings', 'Port, compose presets, the backup schedule, paired nodes and API tokens.'],
+  ['dashboard', 'Dashboard settings', 'Port, the backup schedule, paired nodes and API tokens.'],
   ['shares', 'Network shares', 'NFS and SMB mounts, with their SMB passwords.'],
   ['updates', 'Updates & Gotify', 'The automatic update schedule, Gotify server and token, and which services are on.'],
   ['network', 'Network & host', 'Hostname, time zone, NTP, and each connection\'s IPv4 address and DNS.'],

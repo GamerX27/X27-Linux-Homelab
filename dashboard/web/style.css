@@ -960,3 +960,35 @@ td.actions { text-align: right; width: 40px; }
   .attention-item { flex-wrap: wrap; }
   .attention-item .row.actions { width: 100%; margin-top: 8px; }
 }
+
+/* ---- App catalog (#/apps/install) ---- */
+.back-link { font-size: 12.5px; color: var(--text-3); text-decoration: none; }
+.back-link:hover { color: var(--text); }
+.inline-field { min-width: 160px; }
+.catalog-hw { display: flex; flex-direction: column; gap: 4px; }
+.catalog-hw > span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.catalog-card {
+  display: flex; flex-direction: column; gap: 8px; text-align: left; font: inherit; color: inherit;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px;
+  box-shadow: var(--shadow); cursor: pointer; transition: border-color .12s, transform .12s;
+}
+.catalog-card:hover, .catalog-card:focus-visible { border-color: var(--accent); }
+.catalog-card:hover { transform: translateY(-1px); }
+.catalog-card.custom { border-style: dashed; box-shadow: none; background: transparent; }
+.catalog-card-head { display: flex; align-items: center; gap: 12px; }
+.catalog-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.catalog-title .faint { font-size: 12px; }
+.catalog-badges { display: flex; gap: 4px; align-self: flex-start; }
+.catalog-icon { width: 44px; height: 44px; flex: none; object-fit: contain; border-radius: 10px; background: var(--surface-2); padding: 6px; }
+.catalog-icon.big { width: 56px; height: 56px; padding: 8px; }
+.catalog-icon.generic { display: grid; place-items: center; color: var(--text-2); }
+.catalog-desc { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.catalog-dialog-head { display: flex; gap: 14px; align-items: flex-start; }
+.catalog-form { align-items: start; }
+.field-help { font-size: 12px; line-height: 1.4; }
+.catalog-advanced > summary, .catalog-compose > summary { cursor: pointer; }
+.catalog-advanced[open] { display: flex; flex-direction: column; gap: 12px; }
+.catalog-compose[open] { display: flex; flex-direction: column; gap: 8px; }
+.app-row-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }

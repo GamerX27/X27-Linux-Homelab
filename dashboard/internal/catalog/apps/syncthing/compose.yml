@@ -1,0 +1,17 @@
+services:
+  syncthing:
+    image: syncthing/syncthing:latest
+    container_name: [[.Name]]
+    hostname: [[.Name]]
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.port]]:8384"
+      - "22000:22000/tcp"
+      - "22000:22000/udp"
+      - "21027:21027/udp"
+    volumes:
+      - "[[.Opt.data]]:/var/syncthing"

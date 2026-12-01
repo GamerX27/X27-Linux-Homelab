@@ -354,7 +354,7 @@ func serve(args []string) {
 	osupdate.FakeFail = osupdate.Fake && fakeOS == "fail"
 	storage.Fake = *dev && os.Getenv("DASHBOARD_FAKE_STORAGE") == "1"
 	network.Fake = *dev && os.Getenv("DASHBOARD_FAKE_NETWORK") == "1"
-	opts := api.Options{Version: version, Mode: cfg.Mode, Dev: *dev, Cert: c, Web: web.FS, Auth: auth.PAM, Presets: cfg.Presets}
+	opts := api.Options{Version: version, Mode: cfg.Mode, Dev: *dev, Cert: c, Web: web.FS, Auth: auth.PAM}
 	if *dev {
 		opts.Auth = func(u, p string) error {
 			if u == "" || p == "" {

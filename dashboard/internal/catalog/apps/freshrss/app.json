@@ -1,0 +1,16 @@
+{
+  "name": "FreshRSS",
+  "category": "Productivity",
+  "description": "Self-hosted RSS reader. Follow news sites and blogs, with apps for your phone through its API.",
+  "website": "https://freshrss.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8089"
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open FreshRSS and follow the installer; the defaults (SQLite) are fine."
+}

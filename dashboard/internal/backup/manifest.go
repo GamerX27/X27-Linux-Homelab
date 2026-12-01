@@ -47,7 +47,7 @@ type ManifestApp struct {
 
 type DashboardPart struct {
 	Port    int               `json:"port,omitempty"`
-	Presets string            `json:"presets,omitempty"`
+	Presets string            `json:"presets,omitempty"` // older exports: the compose presets repository, no longer used
 	Backups *Config           `json:"backups,omitempty"`
 	Nodes   []nodes.Node      `json:"nodes,omitempty"`  // main node only, with their tokens
 	Tokens  []apitokens.Token `json:"tokens,omitempty"` // main node only, with their hashes
@@ -143,7 +143,7 @@ func (p Parts) String() string {
 type ServerHooks struct {
 	Nodes   *nodes.Store     // the main node's paired nodes; nil on a paired node
 	Tokens  *apitokens.Store // the main node's API tokens; nil on a paired node
-	Restart func()           // restarts the dashboard after the port or presets changed; nil in --dev
+	Restart func()           // restarts the dashboard after the port changed; nil in --dev
 	Changed func()           // drops cached settings after the updates part was applied
 	Dev     bool             // --dev: the port is never changed
 	// The main node's cluster shares: export them, and import them into the cluster settings.
@@ -159,9 +159,6 @@ func (m *Manager) collect(o docker.Owner, p Parts) Manifest {
 		d := &DashboardPart{}
 		if cfg, err := config.Load(); err == nil {
 			d.Port = cfg.Port
-			if cfg.Mode == config.ModeMain {
-				d.Presets = cfg.Presets
-			}
 		} else {
 			log.Printf("export: reading the dashboard settings: %v", err)
 		}
@@ -248,9 +245,6 @@ func (man Manifest) Details() map[string]string {
 		var s []string
 		if d.Port != 0 {
 			s = append(s, fmt.Sprintf("port %d", d.Port))
-		}
-		if d.Presets != "" && d.Presets != config.DefaultPresetsRepo {
-			s = append(s, "own presets")
 		}
 		if d.Backups != nil {
 			if d.Backups.scheduled() {
@@ -416,7 +410,7 @@ func (m *Manager) importShares(sh *SharesPart) error {
 	return nil
 }
 
-// importDashboard sets the presets, the backup settings, and merges in the paired nodes
+// importDashboard sets the backup settings, and merges in the paired nodes
 // and API tokens. It returns the exported port when it differs from this one, for the
 // caller to move to last; restart is true when the dashboard must restart to load it all.
 func (m *Manager) importDashboard(o docker.Owner, d *DashboardPart) (port int, restart bool, err error) {
@@ -429,14 +423,6 @@ func (m *Manager) importDashboard(o docker.Owner, d *DashboardPart) (port int, r
 	cfg, cerr := config.Load()
 	if cerr != nil {
 		return 0, false, cerr
-	}
-	if d.Presets != "" && cfg.Mode == config.ModeMain && d.Presets != cfg.Presets {
-		if err := config.SetPresets(d.Presets); err != nil {
-			fail("presets", err)
-		} else {
-			m.logf("dashboard: presets repository set to %s", d.Presets)
-			restart = !dev
-		}
 	}
 	if d.Backups != nil {
 		if err := m.Save(o, *d.Backups); err != nil {

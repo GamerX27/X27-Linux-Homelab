@@ -110,9 +110,6 @@ func (l *Local) adminRoutes(mux *http.ServeMux) {
 		if cfg.Mode == config.ModeNode {
 			resp["paired"] = cfg.TokenHash != ""
 			resp["pairing"] = cfg.PairHash != ""
-		} else {
-			resp["presets"] = cfg.Presets
-			resp["defaultPresets"] = config.DefaultPresetsRepo
 		}
 		writeJSON(w, http.StatusOK, resp)
 	})
@@ -131,18 +128,6 @@ func (l *Local) adminRoutes(mux *http.ServeMux) {
 			restartSelf()
 		}
 		result(w, r, "dashboard port "+strconv.Itoa(body.Port), "Restarting on port "+strconv.Itoa(body.Port)+".", err)
-	})
-	mux.HandleFunc("POST /dashboard/presets", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ URL string }
-		if err := readJSON(r, &body); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-		err := config.SetPresets(body.URL)
-		if err == nil && !l.Dev {
-			restartSelf()
-		}
-		result(w, r, "presets repository "+body.URL, "Saved. The dashboard restarts to load it.", err)
 	})
 
 	// Users

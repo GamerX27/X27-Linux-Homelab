@@ -24,7 +24,6 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/network"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/nodes"
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/presets"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/tlsutil"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/vip"
 )
@@ -36,7 +35,6 @@ type Options struct {
 	Cert    tls.Certificate
 	Web     fs.FS
 	Auth    auth.Authenticator
-	Presets string // repository URL for compose presets (main node)
 
 	// A standby holding the virtual IP serves both: one Local for the two, and the main
 	// node's name for the banner saying it stands in.
@@ -73,10 +71,6 @@ func NewMain(o Options) (http.Handler, error) {
 	sessions := auth.NewManager(o.Auth, !o.Dev)
 	sessions.Persist(filepath.Join(config.StateDir, "sessions.json"))
 	profiles := auth.NewProfiles(config.StateDir)
-	if o.Presets == "" {
-		o.Presets = config.DefaultPresetsRepo
-	}
-	presetSrc, presetErr := presets.New(o.Presets)
 	fingerprint := tlsutil.Fingerprint(o.Cert)
 
 	mux := http.NewServeMux()
@@ -274,30 +268,6 @@ func NewMain(o Options) (http.Handler, error) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"gravatar": hash})
-	})
-	api.HandleFunc("GET /api/presets", func(w http.ResponseWriter, r *http.Request) {
-		if presetErr != nil {
-			writeErr(w, http.StatusBadGateway, presetErr)
-			return
-		}
-		list, err := presetSrc.List()
-		if err != nil {
-			writeErr(w, http.StatusBadGateway, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"source": presetSrc.URL(), "presets": list})
-	})
-	api.HandleFunc("GET /api/presets/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if presetErr != nil {
-			writeErr(w, http.StatusBadGateway, presetErr)
-			return
-		}
-		f, err := presetSrc.Get(r.PathValue("name"))
-		if err != nil {
-			writeErr(w, http.StatusBadGateway, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, f)
 	})
 	// The activity of every node (or ?node=<id>), merged newest first.
 	api.HandleFunc("GET /api/activity", func(w http.ResponseWriter, r *http.Request) {

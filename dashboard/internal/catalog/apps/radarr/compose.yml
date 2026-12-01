@@ -1,0 +1,15 @@
+services:
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.port]]:7878"
+    volumes:
+      - ./config:/config
+      - "[[.Opt.movies]]:/movies"
+      - "[[.Opt.downloads]]:/downloads"

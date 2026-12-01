@@ -1,0 +1,15 @@
+{
+  "name": "Home Assistant",
+  "category": "Home",
+  "description": "Home automation that puts local control and privacy first. Connects lights, sensors and thousands of devices.",
+  "website": "https://www.home-assistant.io",
+  "options": [],
+  "fixedPorts": [
+    {
+      "port": 8123,
+      "proto": "tcp"
+    }
+  ],
+  "webFixed": 8123,
+  "notes": "Open Home Assistant on port 8123 and create your account. It uses the host network, so it can discover devices on your LAN."
+}

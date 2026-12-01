@@ -1,0 +1,16 @@
+{
+  "name": "Vaultwarden",
+  "category": "Security",
+  "description": "Lightweight password manager server that works with the official Bitwarden apps and browser extensions.",
+  "website": "https://github.com/dani-garcia/vaultwarden",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8222"
+    }
+  ],
+  "webPort": "port",
+  "notes": "The web vault only works over HTTPS, so reach it through a reverse proxy (like Nginx Proxy Manager) with a certificate. Create your account, then set SIGNUPS_ALLOWED to false in the compose file and recreate, so nobody else can sign up."
+}

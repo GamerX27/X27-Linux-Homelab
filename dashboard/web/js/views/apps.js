@@ -1,7 +1,6 @@
 import { h, clear, icon, modal, toast, segmented, menuOpen } from '../ui.js';
 import * as api from '../api.js';
 import { renderNodeApps } from './docker.js';
-import { openStackEditor } from './stackeditor.js';
 import { nodeState } from './fleet.js';
 
 // Every app on every node, one section per node. Each section is that node's own Apps view
@@ -88,7 +87,7 @@ export function renderApps(el, { nodes, refreshNodes, menuButton, query }) {
   clear(el,
     h('div.page-head',
       h('div.row', menuButton(), h('div', h('h1', 'Apps'), h('div.sub', 'Every app on every node'))),
-      h('button.btn.primary', { onclick: () => newApp(nodes()) }, icon('plus', 15), 'New app')),
+      h('a.btn.primary', { href: only ? `#/apps/install?node=${encodeURIComponent(only)}` : '#/apps/install' }, icon('plus', 15), 'Install app')),
     h('div.stack',
       h('div.row.apps-tools', filter, chips, h('span.spacer'), nodeSel),
       list));
@@ -104,22 +103,4 @@ export function renderApps(el, { nodes, refreshNodes, menuButton, query }) {
   };
   document.addEventListener('nodes', onNodes);
   return () => { document.removeEventListener('nodes', onNodes); sections.forEach((s) => s.stop?.()); };
-}
-
-// New app: pick the node, then the stack editor for it.
-async function newApp(all) {
-  const online = all.filter((n) => n.online && !n.absent);
-  if (!online.length) { toast('No node is online.', true); return; }
-  let target = online[0];
-  if (online.length > 1) {
-    const sel = h('select', online.map((n) => h('option', { value: n.id }, n.name)));
-    const id = await modal('New app', h('label.field', 'Node to run it on', sel),
-      [{ label: 'Cancel', value: null }, { label: 'Next', class: 'primary', onclick: () => sel.value }]);
-    if (!id) return;
-    target = online.find((n) => n.id === id);
-  }
-  const nodeApi = api.node(target.id);
-  let root = '~/docker';
-  try { root = (await nodeApi.get('/docker/stacks')).root || root; } catch (e) { toast(e.message, true); return; }
-  openStackEditor({ api: nodeApi, root, onDone: () => toast(`Saved on ${target.name}. It shows up in a few seconds.`) });
 }

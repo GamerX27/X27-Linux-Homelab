@@ -1,0 +1,14 @@
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:9000"
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+      - ALLOW_SIGNUP=false
+    volumes:
+      - ./data:/app/data

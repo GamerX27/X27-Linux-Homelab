@@ -319,6 +319,8 @@ type Info struct {
 	ContainersStopped int    `json:"ContainersStopped"`
 	Images            int    `json:"Images"`
 	ServerVersion     string `json:"ServerVersion"`
+	// Container runtimes by name; "nvidia" is there once the NVIDIA Container Toolkit is set up.
+	Runtimes map[string]json.RawMessage `json:"Runtimes,omitempty"`
 }
 
 func (c *Client) Info() (Info, error) {

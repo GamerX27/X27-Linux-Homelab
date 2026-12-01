@@ -175,7 +175,7 @@ func readmeText(t time.Time, man Manifest) string {
 	}
 	var parts []string
 	if man.Dashboard != nil {
-		parts = append(parts, "dashboard settings (port, presets, backup schedule, paired nodes, API tokens)")
+		parts = append(parts, "dashboard settings (port, backup schedule, paired nodes, API tokens)")
 	}
 	if man.Shares != nil {
 		parts = append(parts, "network shares")

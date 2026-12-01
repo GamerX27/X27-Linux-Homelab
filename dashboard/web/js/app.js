@@ -2,6 +2,7 @@ import { h, clear, icon, toast, modal, autoPending, menu, confirmAction } from '
 import * as api from './api.js';
 import { renderHome } from './views/home.js';
 import { renderApps } from './views/apps.js';
+import { renderCatalog } from './views/catalog.js';
 import { renderNodes, nodeState } from './views/fleet.js';
 import { renderUpdatesHub } from './views/updatehub.js';
 import { renderStorageHub } from './views/storagehub.js';
@@ -302,6 +303,7 @@ function parseRoute() {
     return { id: null, storageHub: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? m[1] : 'backups' };
   }
   if (/^#\/nodes\b/.test(location.hash)) return { id: null, nodes: true };
+  if (/^#\/apps\/install\b/.test(location.hash)) return { id: null, apps: true, install: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
   if (/^#\/apps\b/.test(location.hash)) return { id: null, apps: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
   if (/^#\/settings\b/.test(location.hash)) {
     const m = location.hash.match(/^#\/settings\/([^?]*)/);
@@ -360,6 +362,10 @@ function route() {
   }
   if (r.nodes) {
     state.cleanup = renderNodes(main, { nodes: () => state.nodes, refreshNodes, menuButton });
+    return;
+  }
+  if (r.install) {
+    state.cleanup = renderCatalog(main, { nodes: () => state.nodes, menuButton, query: r.query });
     return;
   }
   if (r.apps) {

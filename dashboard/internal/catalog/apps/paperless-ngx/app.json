@@ -1,0 +1,51 @@
+{
+  "name": "Paperless-ngx",
+  "category": "Documents",
+  "description": "Scan, index and archive all your paper documents. Full-text search with OCR, tags and automatic sorting.",
+  "website": "https://docs.paperless-ngx.com",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8000"
+    },
+    {
+      "id": "consume",
+      "label": "Inbox folder",
+      "kind": "folder",
+      "default": "./consume",
+      "help": "Files dropped here are imported automatically. Handy as a network share for your scanner."
+    },
+    {
+      "id": "media",
+      "label": "Document storage",
+      "kind": "folder",
+      "default": "./media"
+    },
+    {
+      "id": "adminpass",
+      "label": "Admin password",
+      "kind": "secret",
+      "help": "For the admin user. Leave empty to generate one (shown after installing)."
+    },
+    {
+      "id": "dbpass",
+      "label": "Database password",
+      "kind": "secret",
+      "advanced": true
+    },
+    {
+      "id": "secretkey",
+      "label": "Secret key",
+      "kind": "secret",
+      "advanced": true
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "data",
+    "export"
+  ],
+  "notes": "Log in as admin with password [[.Secret.adminpass]] (also kept in the app's .env). Change it after the first login."
+}

@@ -1,0 +1,14 @@
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:80"
+    environment:
+      - TZ=[[.TZ]]
+    volumes:
+      - ./config:/config
+      - ./metadata:/metadata
+      - "[[.Opt.audiobooks]]:/audiobooks"
+      - "[[.Opt.podcasts]]:/podcasts"

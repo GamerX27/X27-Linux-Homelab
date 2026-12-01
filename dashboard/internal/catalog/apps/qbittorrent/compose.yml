@@ -1,0 +1,18 @@
+services:
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+      - WEBUI_PORT=[[.Opt.port]]
+      - TORRENTING_PORT=[[.Opt.torrent]]
+    ports:
+      - "[[.Opt.port]]:[[.Opt.port]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
+    volumes:
+      - ./config:/config
+      - "[[.Opt.downloads]]:/downloads"

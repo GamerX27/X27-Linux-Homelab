@@ -1,0 +1,7 @@
+services:
+  it-tools:
+    image: corentinth/it-tools:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:80"

@@ -1,0 +1,15 @@
+{
+  "name": "IT-Tools",
+  "category": "Tools",
+  "description": "Handy tools for developers and admins in one page: converters, generators, encoders, network calculators and more.",
+  "website": "https://it-tools.tech",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8088"
+    }
+  ],
+  "webPort": "port"
+}

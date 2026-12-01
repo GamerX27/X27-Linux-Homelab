@@ -1,0 +1,8 @@
+UPLOAD_LOCATION=[[.Opt.library]]
+DB_DATA_LOCATION=./postgres
+TZ=[[.TZ]]
+# Major version: updates stay within Immich v3. Change it when a new major release is out.
+IMMICH_VERSION=v3
+DB_PASSWORD=[[.Secret.dbpass]]
+DB_USERNAME=postgres
+DB_DATABASE_NAME=immich

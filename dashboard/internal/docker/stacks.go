@@ -69,6 +69,7 @@ type Stack struct {
 	Ports      []Port    `json:"ports"`
 	MovedTo    string    `json:"movedTo,omitempty"` // moved to this node; this copy is left stopped
 	HA         *HAMarker `json:"ha,omitempty"`      // a high-availability app (see ha.go)
+	App        string    `json:"app,omitempty"`     // the catalog app it was installed from (AppFile)
 
 	// What the cluster watcher says this HA app is doing here (filled in by the API, not read
 	// from the folder): starting, running, waiting for another member's lock, …
@@ -76,6 +77,18 @@ type Stack struct {
 	HADetail    string `json:"haDetail,omitempty"`
 	HALock      string `json:"haLock,omitempty"`
 	HAReplicaAt int64  `json:"haReplicaAt,omitempty"` // when the copy here was taken
+}
+
+// AppFile in a stack folder names the catalog app it was installed from (internal/catalog).
+const AppFile = ".x27-app"
+
+func appOf(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, AppFile))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(b), "\n")
+	return strings.TrimSpace(first)
 }
 
 // MovedFile marks a stack folder that was moved to another node: its first line is that node.
@@ -118,7 +131,7 @@ func ListStacks(o Owner, cs []Container) []Stack {
 		if !ValidStackName(name) || byName[name] != nil {
 			continue
 		}
-		byName[name] = &Stack{Name: name, Dir: dir, File: f, InRoot: true, FilesExist: true, MovedTo: movedTo(dir), HA: ReadHA(dir)}
+		byName[name] = &Stack{Name: name, Dir: dir, File: f, InRoot: true, FilesExist: true, MovedTo: movedTo(dir), HA: ReadHA(dir), App: appOf(dir)}
 	}
 	for _, p := range Projects(cs) {
 		s := byName[p.Name]
@@ -256,6 +269,64 @@ func SaveStack(o Owner, name, compose, env string, create bool) (string, error) 
 		os.Remove(envPath)
 	}
 	return "Saved " + file, nil
+}
+
+// SeedStack adds what a catalog app needs before its first start: folders owned by the
+// user (so containers that run as the user can write to them; Docker would make them
+// root's) and starter files. Paths are relative to the stack folder, and anything that's
+// already there is left alone.
+func SeedStack(o Owner, name, app string, dirs []string, files map[string]string) error {
+	dir, err := StackDir(o, name)
+	if err != nil {
+		return err
+	}
+	inside := func(rel string) (string, error) {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if rel == "" || filepath.IsAbs(rel) || !strings.HasPrefix(p, dir+string(filepath.Separator)) {
+			return "", fmt.Errorf("bad path %q", rel)
+		}
+		return p, nil
+	}
+	mkdirs := func(p string) error {
+		var todo []string
+		for d := p; d != dir && strings.HasPrefix(d, dir); d = filepath.Dir(d) {
+			todo = append(todo, d)
+		}
+		for i := len(todo) - 1; i >= 0; i-- {
+			if err := ensureDir(o, todo[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, d := range dirs {
+		p, err := inside(d)
+		if err != nil {
+			return err
+		}
+		if err := mkdirs(p); err != nil {
+			return err
+		}
+	}
+	for rel, data := range files {
+		p, err := inside(rel)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(p); err == nil {
+			continue
+		}
+		if err := mkdirs(filepath.Dir(p)); err != nil {
+			return err
+		}
+		if err := writeOwned(o, p, []byte(data), 0o644); err != nil {
+			return err
+		}
+	}
+	if app != "" {
+		return writeOwned(o, filepath.Join(dir, AppFile), []byte(app+"\n"), 0o644)
+	}
+	return nil
 }
 
 func ensureDir(o Owner, dir string) error {

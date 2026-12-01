@@ -1,0 +1,155 @@
+package catalog
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/hardware"
+)
+
+var testHW = hardware.Info{GPUs: []hardware.GPU{
+	{ID: "renderD128", Vendor: "intel", Name: "Intel UHD Graphics 630", Render: "/dev/dri/renderD128", GIDs: []int{105, 39}, Usable: true},
+	{ID: "renderD129", Vendor: "amd", Name: "AMD Radeon", Render: "/dev/dri/renderD129", GIDs: []int{105}, Usable: true},
+	{ID: "nvidia0", Vendor: "nvidia", Name: "NVIDIA GeForce RTX 3060", Usable: true},
+	{ID: "nvidia1", Vendor: "nvidia", Name: "Broken", Problem: "no runtime"},
+}}
+
+// Every app renders with its defaults and with each GPU it supports, and the result is
+// valid compose (checked with docker compose when it's installed).
+func TestEveryAppRenders(t *testing.T) {
+	if len(List()) < 10 {
+		t.Fatalf("only %d apps", len(List()))
+	}
+	_, dockerErr := exec.LookPath("docker")
+	for _, a := range List() {
+		if _, err := os.Stat(filepath.Join("..", "..", "web", "appicons", a.Icon)); err != nil {
+			t.Errorf("%s: icon %s: %v", a.ID, a.Icon, err)
+		}
+		gpus := []string{""}
+		if a.GPU != nil {
+			for _, g := range testHW.GPUs {
+				if g.Usable && contains(a.GPU.Vendors, g.Vendor) {
+					gpus = append(gpus, g.ID)
+				}
+			}
+		}
+		for _, g := range gpus {
+			r, err := a.Render(Install{Name: a.ID, GPU: g}, 1000, 1000, "Europe/Oslo", testHW)
+			if err != nil {
+				t.Fatalf("%s gpu=%q: %v", a.ID, g, err)
+			}
+			if strings.Contains(r.Compose, "[[") || strings.Contains(r.Compose, "<no value>") {
+				t.Errorf("%s: unrendered template:\n%s", a.ID, r.Compose)
+			}
+			if a.WebPort == "" && a.WebFixed == 0 {
+				t.Errorf("%s: no web port", a.ID)
+			}
+			if dockerErr == nil {
+				dir := t.TempDir()
+				os.WriteFile(filepath.Join(dir, "compose.yml"), []byte(r.Compose), 0o600)
+				os.WriteFile(filepath.Join(dir, ".env"), []byte(r.Env), 0o600)
+				if out, err := exec.Command("docker", "compose", "--project-directory", dir, "-f", filepath.Join(dir, "compose.yml"), "config", "-q").CombinedOutput(); err != nil {
+					t.Errorf("%s gpu=%q: compose invalid: %s\n%s", a.ID, g, out, r.Compose)
+				}
+			}
+		}
+	}
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestJellyfinGPU(t *testing.T) {
+	a, _ := Get("jellyfin")
+	r, err := a.Render(Install{Name: "jellyfin", GPU: "renderD128", Options: map[string]string{"media": "/var/mnt/media/"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"lscr.io/linuxserver/jellyfin", "/dev/dri:/dev/dri", "jellyfin-opencl-intel", `"/var/mnt/media:/media"`, "PUID=1000"} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	x := r.Files["config/encoding.xml"]
+	if !strings.HasPrefix(x, "<?xml") || !strings.Contains(x, "<HardwareAccelerationType>qsv<") || !strings.Contains(x, "<VaapiDevice>/dev/dri/renderD128<") ||
+		!strings.Contains(x, "<EnableTonemapping>true<") || !strings.Contains(x, "<EnableVppTonemapping>true<") {
+		t.Errorf("encoding.xml:\n%s", x)
+	}
+	r, _ = a.Render(Install{Name: "jellyfin", GPU: "renderD129"}, 1000, 1000, "UTC", testHW)
+	if strings.Contains(r.Compose, "DOCKER_MODS") || !strings.Contains(r.Files["config/encoding.xml"], ">vaapi<") || !strings.Contains(r.Files["config/encoding.xml"], "<EnableTonemapping>false<") {
+		t.Errorf("amd:\n%s\n%s", r.Compose, r.Files["config/encoding.xml"])
+	}
+	r, _ = a.Render(Install{Name: "jellyfin", GPU: "nvidia0"}, 1000, 1000, "UTC", testHW)
+	if !strings.Contains(r.Compose, `device_ids: ["0"]`) || strings.Contains(r.Compose, "/dev/dri") || !strings.Contains(r.Files["config/encoding.xml"], ">nvenc<") {
+		t.Errorf("nvidia:\n%s\n%s", r.Compose, r.Files["config/encoding.xml"])
+	}
+	r, _ = a.Render(Install{Name: "jellyfin"}, 1000, 1000, "UTC", testHW)
+	if len(r.Files) != 0 || strings.Contains(r.Compose, "devices") {
+		t.Errorf("no GPU still got %v\n%s", r.Files, r.Compose)
+	}
+	if _, err := a.Render(Install{Name: "jellyfin", GPU: "nvidia1"}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Error("an unusable GPU was accepted")
+	}
+}
+
+func TestImmichGPU(t *testing.T) {
+	a, _ := Get("immich")
+	r, _ := a.Render(Install{Name: "photos", GPU: "renderD128"}, 1000, 1000, "UTC", testHW)
+	if !strings.Contains(r.Compose, "release}-openvino") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 2 {
+		t.Errorf("intel:\n%s", r.Compose)
+	}
+	r, _ = a.Render(Install{Name: "photos", GPU: "renderD129"}, 1000, 1000, "UTC", testHW)
+	if strings.Contains(r.Compose, "release}-") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 1 {
+		t.Errorf("amd: ML should stay on the CPU:\n%s", r.Compose)
+	}
+	r, _ = a.Render(Install{Name: "photos", GPU: "nvidia0"}, 1000, 1000, "UTC", testHW)
+	if !strings.Contains(r.Compose, "release}-cuda") || strings.Count(r.Compose, "driver: nvidia") != 2 {
+		t.Errorf("nvidia:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Compose, "container_name: photos_server") {
+		t.Error("container names don't follow the stack name")
+	}
+	if !strings.Contains(r.Env, "DB_PASSWORD=") || len(strings.TrimSpace(strings.SplitN(strings.SplitN(r.Env, "DB_PASSWORD=", 2)[1], "\n", 2)[0])) < 20 {
+		t.Errorf("no generated password:\n%s", r.Env)
+	}
+}
+
+func TestOptionChecks(t *testing.T) {
+	a, _ := Get("jellyfin")
+	for _, bad := range []map[string]string{
+		{"port": "0"}, {"port": "70000"}, {"port": "abc"},
+		{"media": "../etc"}, {"media": "/x/../etc"}, {"media": "media"}, {"media": "/a:b"}, {"media": `/a"b`}, {"media": "/a$b"}, {"media": "/a\nb"},
+	} {
+		if _, err := a.Render(Install{Name: "j", Options: bad}, 1, 1, "UTC", testHW); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+	q, _ := Get("qbittorrent")
+	if _, err := q.Render(Install{Name: "q", Options: map[string]string{"port": "6881"}}, 1, 1, "UTC", testHW); err == nil {
+		t.Error("two options on one port were accepted")
+	}
+}
+
+func TestBusy(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "tcp"), []byte(`  sl  local_address rem_address   st
+   0: 00000000:1F90 00000000:0000 0A 00000000:00000000
+   1: 0100007F:0050 0100007F:9999 01 00000000:00000000
+`), 0o644)
+	os.WriteFile(filepath.Join(dir, "udp6"), []byte(`  sl  local_address rem_address   st
+   0: 00000000000000000000000000000000:0035 00000000000000000000000000000000:0000 07
+`), 0o644)
+	got := busy(dir, []Port{{8080, "tcp"}, {80, "tcp"}, {53, "both"}, {9000, "tcp"}}, map[string]bool{"9000/tcp": true})
+	if strings.Join(got, ",") != "8080/tcp,53/udp,9000/tcp" {
+		t.Errorf("got %v", got)
+	}
+}

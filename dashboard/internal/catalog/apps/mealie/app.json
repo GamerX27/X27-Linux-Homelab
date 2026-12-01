@@ -1,0 +1,16 @@
+{
+  "name": "Mealie",
+  "category": "Home",
+  "description": "Recipe manager and meal planner. Import recipes from any website with one click and make shopping lists.",
+  "website": "https://mealie.io",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "9925"
+    }
+  ],
+  "webPort": "port",
+  "notes": "Log in with changeme@example.com and password MyPassword, then change both right away."
+}

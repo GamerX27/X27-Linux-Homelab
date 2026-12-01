@@ -1,0 +1,13 @@
+services:
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.port]]:9696"
+    volumes:
+      - ./config:/config

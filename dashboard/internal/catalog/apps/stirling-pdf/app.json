@@ -1,0 +1,15 @@
+{
+  "name": "Stirling PDF",
+  "category": "Documents",
+  "description": "Do anything with PDFs in the browser: merge, split, convert, compress, sign and OCR, all on your own server.",
+  "website": "https://www.stirlingpdf.com",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8085"
+    }
+  ],
+  "webPort": "port"
+}

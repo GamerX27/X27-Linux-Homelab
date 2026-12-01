@@ -31,7 +31,7 @@ const ctActive = (c) => c.State === 'running' || c.State === 'restarting' || c.S
 
 // Host to open published ports on: the page's own host for the main node, the node's
 // address for paired nodes.
-function portHost(node) {
+export function portHost(node) {
   if (!node || node.local || node.id === 'local') return location.hostname;
   if (!node.address) return null; // not known yet: show ports without links
   const m = node.address.match(/^\[([^\]]+)\]/);
@@ -152,8 +152,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   const filter = view?.filter || h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
   const onFilter = () => { if (data.containers) draw(); };
   if (view?.filter) view.filter.addEventListener('input', onFilter);
-  const newStackBtn = h('button.btn.primary', { onclick: () =>
-    openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }) }, icon('plus', 15), 'New stack');
+  const newStackBtn = h('a.btn.primary', { href: `#/apps/install?node=${encodeURIComponent(node?.id || 'local')}` }, icon('plus', 15), 'Install app');
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
   const toolEls = [view?.filter ? null : filter, refreshBtn, section === 'Apps' ? newStackBtn : null];
   // On the Apps page the page has the filter and New app, and each node refreshes on its own.
@@ -418,7 +417,9 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     const head = h('div.app-head', { onclick: (e) => { if (!e.target.closest('button, a')) toggle(); } },
       h('button.chev', { class: open ? 'open' : '', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${title}`, onclick: toggle }, icon('chevron-right', 16)),
       h('div.app-title',
-        h('div.row', { style: { gap: '8px' } }, h('strong', title),
+        h('div.row', { style: { gap: '8px' } },
+          s?.app ? h('img.app-row-icon', { src: `appicons/${encodeURIComponent(s.app)}.svg`, alt: '', width: 18, height: 18, onerror: (e) => e.target.remove() }) : null,
+          h('strong', title),
           working ? h('span.badge.updating', { title: sj.lastLine || '' }, h('span.spinner.small', { 'aria-hidden': 'true' }), stackJobLine(sj))
           : updating ? h('span.badge.updating', { title: jobLine(job) }, h('span.spinner.small', { 'aria-hidden': 'true' }), `Updating · ${PHASE[job.phase] || 'working'}…`)
           : queued ? h('span.badge', { title: 'Updates after what is updating now' }, 'Queued')
@@ -651,25 +652,10 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   };
 }
 
-// ---- Docker → Settings: the engine itself, and where New stack finds its presets ------------
+// ---- Docker → Settings: the engine itself ------------------------------------------------
 
 export function renderDockerSettings(el, { api, node }) {
-  const presets = h('div.card-slot', loadingCard());
   clear(el, h('div.stack',
-    featureCards(api, node, { services: ['docker'], title: 'Docker engine', intro: 'The service every app on this node runs in.' }),
-    presets));
-  // The presets are a setting of the main node, used by New stack on every node.
-  const main = mainApi.node('local');
-  main.get('/dashboard').then((d) => clear(presets, presetsCard(main, d))).catch((e) => clear(presets, errorNotice(e)));
+    featureCards(api, node, { services: ['docker'], title: 'Docker engine', intro: 'The service every app on this node runs in.' })));
   return () => {};
-}
-
-function presetsCard(main, d) {
-  const repo = h('input', { type: 'url', value: d.presets || '', placeholder: d.defaultPresets, 'aria-label': 'Repository' });
-  const save = h('button.btn', { onclick: () => busy(save, () => main.post('/dashboard/presets', { url: repo.value.trim() }), 'Presets repository saved.') }, 'Save');
-  return card({
-    title: 'Compose presets',
-    intro: 'Where New stack finds its presets, on every node.',
-    foot: ['A Forgejo or Gitea repository with ', h('code', 'Composes/<name>/compose.yml'), '. Empty goes back to the default.'],
-  }, h('label.field', 'Repository', h('div.input-row', repo, save)));
 }

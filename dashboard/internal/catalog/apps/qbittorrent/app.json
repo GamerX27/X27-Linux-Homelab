@@ -1,0 +1,33 @@
+{
+  "name": "qBittorrent",
+  "category": "Downloads",
+  "description": "Torrent client with a clean web interface, RSS downloads and search.",
+  "website": "https://www.qbittorrent.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8080"
+    },
+    {
+      "id": "torrent",
+      "label": "Torrent port",
+      "kind": "port",
+      "proto": "both",
+      "default": "6881",
+      "advanced": true
+    },
+    {
+      "id": "downloads",
+      "label": "Downloads folder",
+      "kind": "folder",
+      "default": "./downloads"
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "config"
+  ],
+  "notes": "Log in as admin with the temporary password printed in the app's logs, then set your own under Tools → Options → Web UI."
+}

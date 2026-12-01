@@ -254,7 +254,7 @@ the rest:
 |---|---|
 | Overview | CPU, memory, disks, network, temperatures, uptime, OS version |
 | Updates | Current OS image, available update, last update and its log; update or roll back. **Automatic updates** on a schedule, **Gotify messages** about updates and failed backups, and the release channel |
-| Docker | **Apps:** your compose stacks and their containers: start, stop, update, edit, remove, back up, move to another node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available. Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. **Backups:** apps archived on a schedule or now, kept per app. **Images** and **Volumes & networks** for cleanup. **Settings:** the Docker engine on or off, and the compose presets New stack uses |
+| Docker | **Apps:** your compose stacks and their containers: start, stop, update, edit, remove, back up, move to another node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available. Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. **Backups:** apps archived on a schedule or now, kept per app. **Images** and **Volumes & networks** for cleanup. **Settings:** the Docker engine on or off |
 | Files | **Files:** your home folder and network shares, like a desktop file manager: list or grid view with image thumbnails, a sidebar with Home, the shares and folders you pin, click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows, Enter, Backspace, F2, Delete, Ctrl+A, Ctrl+C/X/V), and drag onto a folder or breadcrumb to move (Ctrl to copy). Edit, upload, download, rename, delete, with the same permissions as over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick where it goes and what happens to files that already exist), in the background with progress and Cancel. **Network shares:** NFS and SMB shares from a NAS, mounted under `/var/mnt` for your containers: add, test, mount, unmount, remove |
 | Network | IPv4 per connection (DHCP or static, gateway, DNS), undone after 2 minutes unless kept; the dashboard's addresses, port and certificate fingerprint; the SSH server; NetBird. The virtual IP is under [Cluster](#cluster) |
 | System | **General:** hostname, time zone, network time, and other services (smartd, the QEMU guest agent) on or off. **Users:** wheel and docker membership, login shell, password, lock, add and delete, and the boot services that set them for every user. **Logs:** the system journal, the kernel, or one service; filter, follow live, download. **Export & import:** every app's config plus the server's own settings in one file, and restoring it here or on a new server |
@@ -379,8 +379,20 @@ An app is a folder in `~/docker/<name>/` with a `compose.yml`, the same folders
 `docker-compose-update` uses. The Docker page also shows compose projects running from other
 places.
 
-- **New app:** name it and write the `compose.yml` (and an optional `.env`). Start blank or
-  from a **preset** in [X27/Docker-X27-Composes](https://codeberg.org/X27/Docker-X27-Composes).
+- **Install app:** pick one of the built-in apps (Jellyfin, Immich, Home Assistant, Paperless-ngx,
+  Vaultwarden, the *arr apps and more) from a grid with icons and descriptions, choose the node,
+  ports and folders (network shares are suggested), and install. Nothing is fetched from an outside
+  catalog: the apps live in `dashboard/internal/catalog/apps/`, one folder per app.
+  - **Hardware acceleration:** the node's GPUs are detected the way
+    [jellyfin-hw-transcoding.sh](https://github.com/serversathome/ServersatHome) does (render nodes
+    under `/sys/class/drm`, the groups that own them, Docker's `nvidia` runtime). Jellyfin (the
+    linuxserver image) gets the GPU and a ready `encoding.xml`: Intel QuickSync with full HDR tone
+    mapping through linuxserver's `jellyfin-opencl-intel` mod, AMD VA-API, or NVIDIA NVENC with CUDA
+    tone mapping. Immich gets the GPU for transcoding and runs machine learning on it (OpenVINO on Intel,
+    CUDA on NVIDIA); turn on hardware transcoding in Immich's admin settings afterwards.
+  - Ports that are already in use are refused before anything is written. Passwords the app needs
+    are generated and kept in its `.env`.
+  - **Custom app** (the last card) is the plain editor: write or paste your own `compose.yml`.
 - **Saving** checks the file with `docker compose config` first and keeps the old version as
   `compose.yml.bak`.
 - **Pull & recreate** and **Update** get newer images and recreate the containers. Data in
@@ -389,9 +401,6 @@ places.
 - **Remove** runs `docker compose down`. Named volumes are kept, and the folder too unless you
   tick **Also delete the folder**.
 
-To use another preset repository, set `PRESETS_REPO=https://host/owner/repo` in
-`/etc/dashboard.conf`. It needs the same `Composes/<name>/compose.yml` layout.
-
 ### Export & import
 
 **System → Export & import** puts a whole server in one `.tar.gz`:
@@ -399,7 +408,7 @@ To use another preset repository, set `PRESETS_REPO=https://host/owner/repo` in
 - `docker/`: every app in `~/docker` with the files at the top of its folder (`compose.yml`,
   `.env` and so on, up to 1 MiB each). Tick apps to add their data (the whole folder) too;
   running ones are stopped while it's copied, then started again. Named volumes aren't included.
-- `server.json`, with the parts you tick: **dashboard settings** (port, compose presets, the
+- `server.json`, with the parts you tick: **dashboard settings** (port, the
   backup schedule, and on the main node the paired nodes and API tokens), **network shares**
   (with their SMB passwords), **updates & Gotify** (the schedule, the Gotify server and token,
   which services are on), and **network & host** (hostname, time zone, NTP, IPv4 per connection).
