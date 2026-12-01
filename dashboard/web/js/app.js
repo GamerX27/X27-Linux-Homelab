@@ -212,7 +212,12 @@ async function refreshNodes() {
     state.rollout = r.job;
   } catch (e) {
     // The update page shows its own reconnect notice while the main node reboots.
-    if (e.status !== 401 && !location.hash.startsWith('#/update')) toast(e.message, true);
+    // Don't show connection errors (offline nodes, network issues) as toasts.
+    const msg = String(e.message || '');
+    const isConnectionError = !e.status || msg.includes('connect:') || msg.includes('route to host') || msg.includes('connection refused') || msg.includes('no route to host');
+    if (e.status !== 401 && !location.hash.startsWith('#/update') && !isConnectionError) {
+      toast(msg, true);
+    }
     return;
   }
   renderNav();
