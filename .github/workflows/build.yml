@@ -169,14 +169,18 @@ jobs:
   # scheduled build is vYYYY.MM.DD; pushes and dispatches are minor releases vYYYY.MM.DD.N.
   # Runs when no image build failed; a single-recipe dispatch skips the other image, which
   # the notes then take from its last published :45.
+  # Scheduled days that plan skips build nothing, so they get no release either. The check
+  # is on plan's answer and on each build by name: a skipped reusable-workflow job doesn't
+  # reliably read as "skipped" in needs.*.result, which let those days publish a release.
   release:
-    needs: [bare-metal, vm]
+    needs: [plan, bare-metal, vm]
     if: >-
       always() && github.server_url == 'https://github.com' && github.event_name != 'pull_request'
       && github.ref == 'refs/heads/main'
-      && contains(needs.*.result, 'success')
-      && !contains(needs.*.result, 'failure')
-      && !contains(needs.*.result, 'cancelled')
+      && needs.plan.outputs.build == 'true'
+      && (needs.bare-metal.result == 'success' || needs.vm.result == 'success')
+      && needs.bare-metal.result != 'failure' && needs.vm.result != 'failure'
+      && needs.bare-metal.result != 'cancelled' && needs.vm.result != 'cancelled'
     runs-on: ubuntu-24.04
     concurrency:
       group: release
