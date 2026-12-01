@@ -66,8 +66,9 @@ function allGood(list) {
   const next = Math.min(...auto.map((n) => n.summary.autoUpdateNext || Infinity));
   return h('div.attention-item',
     h('span.status.good'),
-    h('div.what', h('strong', 'Everything is up to date'),
-      h('div.faint.small', auto.length ? `A new OS image installs on schedule ${nextRun(Number.isFinite(next) ? next : 0)}`
+    h('div.what',
+      h('strong', 'Everything is up to date'),
+      h('div.faint', auto.length ? `A new OS image installs on schedule ${nextRun(Number.isFinite(next) ? next : 0)}`
         : `${plural(list.length, 'node')} online, apps and OS current`)));
 }
 
@@ -84,8 +85,10 @@ export function renderHome(el, { nodes, rollout, refreshNodes, menuButton }) {
       items.length ? [h('div.attention-head', 'Needs your attention', h('span.badge.warn', String(items.length))),
         items.map((i) => h('div.attention-item',
           h('span.status', { class: i.cls }),
-          h('div.what', h('strong', i.title), i.sub ? h('div.faint.small', i.sub) : null),
-          h('div.row.tight', i.actions))),
+          h('div.what',
+            h('strong', i.title),
+            i.sub ? h('div.faint', i.sub) : null),
+          h('div.row.actions', i.actions))),
       ] : list.length ? allGood(list) : h('div.attention-item', h('span.faint', 'Loading…'))));
     clear(table, h('div.card.flush',
       h('div.attention-head', 'Nodes', h('span.spacer'), h('a.link-btn.small', { href: '#/nodes' }, 'Manage nodes', icon('chevron-right', 14))),
