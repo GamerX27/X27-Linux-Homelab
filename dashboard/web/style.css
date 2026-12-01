@@ -194,7 +194,7 @@ td .sub { font-size: 12px; color: var(--text-3); }
 .num-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Status: dot + text, never color alone */
-.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+.status { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 550; white-space: nowrap; }
 .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
 .status.good { color: var(--good-ink); } .status.good::before { background: var(--good); }
 .status.warn { color: var(--warning-ink); } .status.warn::before { background: var(--warning); }
@@ -887,7 +887,9 @@ img.thumb.broken { visibility: hidden; }
   border-bottom: 1px solid var(--border); }
 .apps-node-name { font-weight: 600; font-size: 14.5px; color: var(--text); text-decoration: none; }
 .apps-node-name:hover { color: var(--accent); }
-.apps-node-head .status { font-size: 12px; }
+.apps-node-head .status { font-size: 12px; gap: 8px; }
+.apps-node-head .status::before { width: 7px; height: 7px; }
+.apps-node-head { gap: 12px; }
 
 /* Node table (Home and Nodes page) */
 .node-table { width: 100%; border-collapse: collapse; }
