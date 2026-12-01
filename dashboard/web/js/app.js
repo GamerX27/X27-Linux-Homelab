@@ -2,7 +2,8 @@ import { h, clear, icon, toast, modal, autoPending, nextRun, menu, confirmAction
 import * as api from './api.js';
 import { renderHome } from './views/home.js';
 import { renderApps } from './views/apps.js';
-import { renderNodes, renderUpdatesHub } from './views/fleet.js';
+import { renderNodes } from './views/fleet.js';
+import { renderUpdatesHub } from './views/updatehub.js';
 import { renderStorageHub } from './views/storagehub.js';
 import { renderPrefs } from './views/prefs.js';
 import { renderOverview } from './views/overview.js';
