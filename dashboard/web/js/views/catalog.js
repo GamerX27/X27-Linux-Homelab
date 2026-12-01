@@ -2,6 +2,7 @@ import { h, clear, icon, modal, codeArea, segmented, errorNotice, loadingCard, p
 import * as api from '../api.js';
 import { stackJobLine } from './stackeditor.js';
 import { portHost } from './docker.js';
+import { pickFolder } from './folderpicker.js';
 
 // Install an app: the built-in catalog (internal/catalog) as a grid of cards, for one node at
 // a time, since each node says which GPUs it has and what's installed there already.
@@ -152,9 +153,12 @@ async function openInstall(a, n, nodeApi, data) {
 
   // Shares mounted on the node, offered for folder options.
   const shares = h('datalist', { id: `shares-${a.id}` });
+  let mounts = [];
   nodeApi.get('/storage/mounts').then((r) => {
-    shares.append(...(r.mounts || []).map((m) => h('option', { value: m.mountPoint }, `${m.name}${m.cluster ? ' (cluster share)' : ''}`)));
+    mounts = r.mounts || [];
+    shares.append(...mounts.map((m) => h('option', { value: m.mountPoint }, `${m.name}${m.cluster ? ' (cluster share)' : ''}`)));
   }).catch(() => {});
+  const home = (data.root || '').replace(/\/docker\/?$/, '');
 
   const inputs = {};
   const field = (o) => {
@@ -163,6 +167,14 @@ async function openInstall(a, n, nodeApi, data) {
       input = h('input', { type: 'number', min: 1, max: 65535, value: o.default || '', inputmode: 'numeric' });
     } else if (o.kind === 'folder') {
       input = h('input', { type: 'text', value: o.default || '', list: shares.id, spellcheck: false, autocapitalize: 'off' });
+      const browse = h('button.btn', { type: 'button', title: 'Pick a folder on the node or a network share', onclick: async () => {
+        const v = await pickFolder(nodeApi, { title: o.label, home, mounts, current: input.value.trim(), inside: o.default?.startsWith('./') ? o.default : '' });
+        if (v) { input.value = v; staleCompose(); }
+      } }, icon('folder', 15), 'Browse…');
+      inputs[o.id] = input;
+      input.addEventListener('input', () => staleCompose());
+      return h('div.field.catalog-folder', h('label', { for: `opt-${a.id}-${o.id}` }, o.label),
+        h('div.input-row', (input.id = `opt-${a.id}-${o.id}`, input), browse), o.help ? h('span.faint.field-help', o.help) : null);
     } else if (o.kind === 'secret') {
       input = h('input', { type: 'password', placeholder: 'Generated if left empty', autocomplete: 'new-password' });
     } else {

@@ -1000,3 +1000,18 @@ td.actions { text-align: right; width: 40px; }
 .install-progress .stepper { grid-template-columns: repeat(4, 1fr); }
 .install-links { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .install-log { max-height: 30vh; }
+.catalog-folder { grid-column: span 2; }
+@media (max-width: 640px) { .catalog-folder { grid-column: auto; } }
+.fp { display: grid; grid-template-columns: 220px 1fr; gap: 12px; min-height: 340px; }
+.fp-places { display: flex; flex-direction: column; gap: 4px; overflow: auto; max-height: 380px; }
+.fp-place { display: flex; align-items: center; gap: 10px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: none; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.fp-place > div { min-width: 0; }
+.fp-place .faint { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-place:hover { background: var(--surface-2); }
+.fp-place.active { background: var(--accent-soft); border-color: var(--accent); }
+.fp-main { min-width: 0; gap: 8px; }
+.fp-list { max-height: 260px; min-height: 200px; }
+.fp-foot { gap: 8px; font-size: 13px; }
+.fp-path { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .fp { grid-template-columns: 1fr; } .fp-places { flex-direction: row; flex-wrap: wrap; max-height: none; } }
