@@ -69,6 +69,13 @@ type Stack struct {
 	Ports      []Port    `json:"ports"`
 	MovedTo    string    `json:"movedTo,omitempty"` // moved to this node; this copy is left stopped
 	HA         *HAMarker `json:"ha,omitempty"`      // a high-availability app (see ha.go)
+
+	// What the cluster watcher says this HA app is doing here (filled in by the API, not read
+	// from the folder): starting, running, waiting for another member's lock, …
+	HAState     string `json:"haState,omitempty"`
+	HADetail    string `json:"haDetail,omitempty"`
+	HALock      string `json:"haLock,omitempty"`
+	HAReplicaAt int64  `json:"haReplicaAt,omitempty"` // when the copy here was taken
 }
 
 // MovedFile marks a stack folder that was moved to another node: its first line is that node.

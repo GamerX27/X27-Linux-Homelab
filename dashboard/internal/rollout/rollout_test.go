@@ -25,6 +25,7 @@ type simNode struct {
 	failStage   bool // the download fails
 	oldImage    bool // comes back on the old image
 	upToDate    bool
+	preStaged   bool // its update was downloaded before the rollout started
 }
 
 func newSim(ids ...string) *sim {
@@ -64,8 +65,16 @@ func (s *sim) Status(id string) (osupdate.Status, error) {
 		}
 	}
 	j := *n.job
-	return osupdate.Status{Supported: true, BootID: fmt.Sprint(n.boot), Job: &j,
-		Booted: &osupdate.Deployment{Version: "44.1"}}, nil
+	booted := &osupdate.Deployment{Version: "44.1", Digest: "sha256:old"}
+	st := osupdate.Status{Supported: true, BootID: fmt.Sprint(n.boot), Job: &j, Booted: booted}
+	if n.preStaged {
+		if n.boot > 1 {
+			st.Booted = &osupdate.Deployment{Version: "44.2", Digest: "sha256:new"}
+		} else {
+			st.Staged = &osupdate.Deployment{Version: "44.2", Digest: "sha256:new"}
+		}
+	}
+	return st, nil
 }
 
 func (s *sim) Stage(id string) error {
@@ -79,7 +88,7 @@ func (s *sim) Apply(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := s.nodes[id]
-	if n.job.Phase != osupdate.PhaseStaged {
+	if n.job.Phase != osupdate.PhaseStaged && !(n.preStaged && n.boot == 1) {
 		return errors.New("nothing staged")
 	}
 	n.job.Phase = osupdate.PhaseRebooting
@@ -218,6 +227,25 @@ func TestRolloutResumesAfterMainReboot(t *testing.T) {
 	j := wait(t, m2)
 	if j.State != Done || j.Nodes[0].Step != StepDone {
 		t.Fatalf("state %s, steps %v", j.State, steps(j))
+	}
+}
+
+// An image that was downloaded before the rollout started (a channel switch, say) only needs
+// its reboot: the rollout takes it through that instead of reporting it as up to date.
+func TestRolloutRebootsAnImageThatIsAlreadyStaged(t *testing.T) {
+	s := newSim("a")
+	s.nodes["a"].preStaged = true
+	m := newManager(t, s)
+	m.Start("root", []Target{{ID: "a"}})
+	j := wait(t, m)
+	if j.State != Done || j.Nodes[0].Step != StepDone {
+		t.Fatalf("state %s, steps %v", j.State, steps(j))
+	}
+	if fmt.Sprint(s.reboots) != "[a]" {
+		t.Fatalf("reboots %v", s.reboots)
+	}
+	if j.Nodes[0].To != "44.2" || j.Nodes[0].From != "44.1" {
+		t.Fatalf("node %+v", j.Nodes[0])
 	}
 }
 

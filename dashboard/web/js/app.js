@@ -1,8 +1,8 @@
-import { h, clear, icon, toast, modal, autoPending, nextRun, menu, confirmAction } from './ui.js';
+import { h, clear, icon, toast, modal, autoPending, menu, confirmAction } from './ui.js';
 import * as api from './api.js';
 import { renderHome } from './views/home.js';
 import { renderApps } from './views/apps.js';
-import { renderNodes } from './views/fleet.js';
+import { renderNodes, nodeState } from './views/fleet.js';
 import { renderUpdatesHub } from './views/updatehub.js';
 import { renderStorageHub } from './views/storagehub.js';
 import { renderPrefs } from './views/prefs.js';
@@ -198,11 +198,9 @@ async function logout() {
 }
 
 function nodeStatus(n) {
-  if (n.absent && n.up) return ['warn', 'Up, not managed here'];
-  if (!n.online) return ['crit', 'Offline'];
-  if (autoPending(n.summary)) return ['good', `Online · update installs ${nextRun(n.summary.autoUpdateNext)}`];
-  if (n.summary?.updateAvailable) return ['warn', 'OS update available'];
-  return ['good', 'Online'];
+  // The same words the Nodes and Updates pages use, from views/fleet.js.
+  const [cls, text] = nodeState(n);
+  return [cls, text];
 }
 
 async function refreshNodes() {
@@ -237,6 +235,8 @@ function drawBanner() {
     ` ${state.me.hostname} holds the virtual IP and shows ${main}'s dashboard here`,
     mainUp ? `, though ${main} is up again (move the virtual IP back under Cluster). ` : '. ',
     off.length ? h('strong', `Offline: ${off.join(', ')}. `) : null,
+    // Worth saying plainly: the apps below are this machine's, not the main node's.
+    `Apps and files on these pages are ${state.me.hostname}'s own. `,
     `Changes to nodes, API tokens and cluster settings made here aren't kept; make them on ${main}.`);
 }
 

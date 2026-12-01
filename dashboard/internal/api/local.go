@@ -25,6 +25,7 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/auth"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/backup"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/channel"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/cluster"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/features"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/files"
@@ -467,10 +468,21 @@ func (l *Local) Handler() http.Handler {
 		}
 		cs, err := l.docker.Containers()
 		stacks := docker.ListStacks(o, cs)
+		// An HA app's copies live on every member, so the folder alone doesn't say what the
+		// app is doing. The watcher knows; ask it, cheaply.
 		holds := vip.Holds()
+		var runtime map[string]cluster.AppRuntime
+		if watcher := cluster.Current(); watcher != nil {
+			runtime = watcher.States()
+		}
 		for i := range stacks {
-			if stacks[i].HA != nil {
-				stacks[i].HA.Here = holds
+			if stacks[i].HA == nil {
+				continue
+			}
+			stacks[i].HA.Here = holds
+			if rt, found := runtime[stacks[i].Name]; found {
+				stacks[i].HAState, stacks[i].HADetail = rt.State, rt.Detail
+				stacks[i].HALock, stacks[i].HAReplicaAt = rt.Lock, rt.ReplicaAt
 			}
 		}
 		ok(w, map[string]any{"root": o.Root(), "stacks": stacks, "jobs": l.stackJobs.List()}, err)

@@ -62,6 +62,7 @@ type Node struct {
 	To             string `json:"to"`
 	ToName         string `json:"toName"`
 	TargetChecksum string `json:"-"`
+	StagedDigest   string `json:"-"` // the image waiting for its reboot, when it was staged before this run
 	PrevJob        string `json:"-"` // the node's update job before we started one
 	JobID          string `json:"-"`
 	BootBefore     string `json:"-"`
@@ -90,6 +91,7 @@ type persisted struct {
 type persistedNode struct {
 	*Node
 	TargetChecksum string `json:"targetChecksum"`
+	StagedDigest   string `json:"stagedDigest"`
 	PrevJob        string `json:"prevJob"`
 	JobID          string `json:"jobId"`
 	BootBefore     string `json:"bootBefore"`
@@ -123,7 +125,8 @@ func New(path string, nodes Nodes) *Manager {
 			j.Nodes = nil
 			for _, pn := range p.Nodes {
 				n := pn.Node
-				n.TargetChecksum, n.PrevJob, n.JobID, n.BootBefore = pn.TargetChecksum, pn.PrevJob, pn.JobID, pn.BootBefore
+				n.TargetChecksum, n.StagedDigest, n.PrevJob, n.JobID, n.BootBefore =
+					pn.TargetChecksum, pn.StagedDigest, pn.PrevJob, pn.JobID, pn.BootBefore
 				j.Nodes = append(j.Nodes, n)
 			}
 			m.job = &j
@@ -146,7 +149,7 @@ func (m *Manager) Resume() {
 func (m *Manager) saveLocked() {
 	p := persisted{Job: *m.job}
 	for _, n := range m.job.Nodes {
-		p.Nodes = append(p.Nodes, persistedNode{n, n.TargetChecksum, n.PrevJob, n.JobID, n.BootBefore})
+		p.Nodes = append(p.Nodes, persistedNode{n, n.TargetChecksum, n.StagedDigest, n.PrevJob, n.JobID, n.BootBefore})
 	}
 	b, _ := json.MarshalIndent(p, "", "  ")
 	tmp := m.path + ".tmp"
@@ -347,6 +350,7 @@ func (m *Manager) stage(n *Node) {
 			m.fail(n, "Not an image-based node.")
 			return
 		}
+		staged := stagedAhead(st)
 		m.update(func(*Job) {
 			if st.Job != nil {
 				n.PrevJob = st.Job.ID
@@ -354,8 +358,19 @@ func (m *Manager) stage(n *Node) {
 			if st.Booted != nil {
 				n.From = st.Booted.Version
 			}
-			n.To = st.Check.Version
+			if staged != nil {
+				n.StagedDigest, n.To = staged.Digest, staged.Version
+			} else {
+				n.To = st.Check.Version
+			}
 		})
+		if staged != nil {
+			// The image is downloaded already (an earlier update, or a channel switch): the
+			// reboot is all that's left. Starting another run would find nothing to do and
+			// report the node as up to date, which is what it isn't.
+			m.setStep(n, StepStaged, "Its image is downloaded already; waiting for its turn")
+			return
+		}
 		m.setStep(n, StepStaging, "Starting…")
 		if err := m.nodes.Stage(n.ID); err != nil {
 			m.fail(n, "Couldn't start the update: "+err.Error())
@@ -395,6 +410,11 @@ func (m *Manager) stage(n *Node) {
 				m.setStep(n, StepStaged, "Waiting for its turn to reboot")
 				return
 			case osupdate.PhaseUpToDate:
+				if staged := stagedAhead(st); staged != nil {
+					m.update(func(*Job) { n.StagedDigest, n.To = staged.Digest, staged.Version })
+					m.setStep(n, StepStaged, "Its image is downloaded already; waiting for its turn")
+					return
+				}
 				m.setStep(n, StepUpToDate, "Already up to date")
 				return
 			case osupdate.PhaseFailed:
@@ -456,6 +476,16 @@ func (m *Manager) waitBack(n *Node) bool {
 				booted = st.Booted.Version
 			}
 			switch {
+			case n.StagedDigest != "" && st.Booted != nil && st.Booted.Digest == n.StagedDigest:
+				// Back on the very image it was given, whatever staged it: rpm-ostree records
+				// an update job only for its own runs, not for a channel switch.
+				m.update(func(*Job) {
+					if booted != "" {
+						n.To = booted
+					}
+				})
+				m.setStep(n, StepDone, "Running "+orDefault(booted, "the new image"))
+				return true
 			case jb != nil && jb.Phase == osupdate.PhaseDone && (n.TargetChecksum == "" || jb.TargetChecksum == n.TargetChecksum):
 				m.update(func(*Job) {
 					if booted != "" {
@@ -481,6 +511,19 @@ func (m *Manager) waitBack(n *Node) bool {
 			return false
 		}
 	}
+}
+
+// stagedAhead is the deployment the node has downloaded and not booted, when it isn't the
+// one it runs now: an update staged earlier, or a channel switch. A reboot applies it, so the
+// rollout only has to take it through the reboots.
+func stagedAhead(st osupdate.Status) *osupdate.Deployment {
+	if st.Staged == nil || st.Booted == nil || st.Staged.Digest == "" {
+		return nil
+	}
+	if st.Staged.Digest == st.Booted.Digest {
+		return nil
+	}
+	return st.Staged
 }
 
 func orDefault(s, def string) string {

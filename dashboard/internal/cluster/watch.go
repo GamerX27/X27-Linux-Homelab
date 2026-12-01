@@ -752,6 +752,36 @@ func (w *Watcher) Status() LocalStatus {
 	return ls
 }
 
+// AppRuntime is what the watcher knows about one HA app on this node right now: what it's
+// doing, why, and when the copy here was taken.
+type AppRuntime struct {
+	State     string `json:"state"`
+	Detail    string `json:"detail,omitempty"`
+	Lock      string `json:"lock,omitempty"`
+	ReplicaAt int64  `json:"replicaAt,omitempty"`
+}
+
+// States is the runtime state of every HA app on this node, by name. It reads what reconcile
+// remembers and touches no files or containers, so the Apps list can ask on every refresh and
+// show what is really going on instead of guessing from the container count.
+func (w *Watcher) States() map[string]AppRuntime {
+	st := Load()
+	if len(st.Apps) == 0 {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make(map[string]AppRuntime, len(st.Apps))
+	for _, a := range st.Apps {
+		r := AppRuntime{State: "standby", ReplicaAt: w.local[a.Name].ReplicaAt}
+		if run := w.apps[a.Name]; run != nil {
+			r.State, r.Detail, r.Lock = run.state, run.detail, run.lock
+		}
+		out[a.Name] = r
+	}
+	return out
+}
+
 // Received records a replica that arrived.
 func (w *Watcher) Received(name string, man backup.SnapshotManifest, size int64) {
 	w.setLocal(name, func(l *AppLocal) { l.ReplicaAt, l.ReplicaFrom, l.ReplicaSize = man.TakenAt, man.Host, size })

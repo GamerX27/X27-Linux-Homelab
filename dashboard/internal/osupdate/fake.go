@@ -169,6 +169,18 @@ func fakeCancel() error {
 	return nil
 }
 
+// fakeRollback keeps the dev server off rpm-ostree. It only reports what a rollback would do.
+func fakeRollback() error {
+	fake.Lock()
+	defer fake.Unlock()
+	fakeAdvance()
+	if fake.job != nil && fake.job.Running() {
+		return errors.New("an update is already running")
+	}
+	fakeLogf("Would roll back to the previous deployment and reboot.")
+	return nil
+}
+
 func fakeApply() error {
 	fake.Lock()
 	defer fake.Unlock()

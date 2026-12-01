@@ -69,6 +69,7 @@ export function renderApps(el, { nodes, refreshNodes, menuButton, query }) {
         view: {
           filter,
           onlyUpdates: () => onlyUpdates,
+          hideStandby: true, // each HA app shows once, on the member that runs it
           onCount: (visible) => {
             sec.classList.toggle('hidden', visible === 0 && !!(filter.value.trim() || onlyUpdates));
             showEmpty();

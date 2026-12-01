@@ -77,18 +77,30 @@ export function nodeActions(n, refreshNodes) {
   ];
 }
 
-// The node's state in a few words: what's going on with it first, else Online. [class, text]
-export function nodeState(n) {
+// A node's OS state in one place, so the Nodes and Updates pages, the sidebar and the node's
+// own header never disagree: [class, text, short]. `text` is for a status chip, `short` for a
+// table cell. The order matters — a channel switch is a download in progress, not an OS that
+// has reached its end of life.
+export function osState(n) {
   const s = n.summary;
-  if (n.absent && n.up) return ['warn', 'Up, not managed here'];
-  if (!n.online) return ['crit', 'Offline'];
-  if (s?.updating) return ['warn', 'Updating OS…'];
-  if (s?.channelSwitch) return ['warn', `Downloading ${switchProgress(s.channelSwitch).name}…`];
-  if (s?.updateStaged) return ['warn', 'Reboot to finish the update'];
-  if (s?.channelOutdated) return ['crit', 'OS end of life'];
-  if (autoPending(s)) return ['good', `Online · updates ${nextRun(s.autoUpdateNext)}`];
-  if (s?.updateAvailable) return ['warn', 'OS update available'];
-  return ['good', 'Online'];
+  if (n.absent && n.up) return ['warn', 'Up, not managed here', 'Up, not managed here'];
+  if (!n.online) return ['crit', 'Offline', 'Offline'];
+  if (!s) return ['idle', 'Online', '—']; // it answered, but hasn't said what it runs yet
+  if (s.updating) return ['warn', 'Updating OS…', 'Updating…'];
+  if (s.channelSwitch) return ['warn', `Downloading ${switchProgress(s.channelSwitch).name}…`, `Downloading ${switchProgress(s.channelSwitch).name}…`];
+  if (s.updateStaged) return ['warn', 'Reboot to finish the update', 'Reboot to finish'];
+  if (s.channelOutdated) return ['crit', 'OS end of life', 'End of life'];
+  if (autoPending(s)) return ['good', `Online · updates ${nextRun(s.autoUpdateNext)}`, `Installs ${nextRun(s.autoUpdateNext)}`];
+  if (s.updateAvailable) return ['warn', 'OS update available', `${release(s.updateVersion) || 'Newer image'} available`];
+  // Without rpm-ostree there's no image to update; the node just runs its packages.
+  if (!s.version) return ['idle', 'Online', 'Package-based install'];
+  return ['good', 'Online', 'Up to date'];
+}
+
+// The node's state in a few words, for a status chip. See osState.
+export function nodeState(n) {
+  const [cls, text] = osState(n);
+  return [cls, text];
 }
 
 const usage = (p) => h('div.usage', meter(p, ''), h('span', pct(p)));

@@ -102,11 +102,37 @@ export function showUpdateLog(api, title = 'Update log') {
 // group puts its filter, refresh and New stack next to the sub-tab pills (ctx.tools).
 export const renderDockerApps = (el, ctx) => renderDocker(el, ctx, 'Apps');
 // One node's apps on the Apps page, which lists every node. view: { filter (a shared filter
-// input), onlyUpdates () → bool, onCount (shown, total) }. Compact: the update strip shows only
-// when there's something to say, and the "new stacks go in" hint is left out.
+// input), onlyUpdates () → bool, hideStandby (leave out HA copies that run elsewhere),
+// onCount (shown, total) }. Compact: the update strip shows only when there's something to
+// say, and the "new stacks go in" hint is left out.
 export const renderNodeApps = (el, ctx) => renderDocker(el, { ...ctx, compact: true }, 'Apps');
 export const renderDockerImages = (el, ctx) => renderDocker(el, ctx, 'Images');
 export const renderDockerVolumes = (el, ctx) => renderDocker(el, ctx, 'Volumes');
+
+// An HA app as this row shows it. The API puts the cluster watcher's own state on the stack
+// (haState/haDetail/haLock), so the row can say what the app is doing instead of leaving it to
+// the reader to guess from the container count. An older node sends the marker alone, and the
+// marker alone still says whether this is the copy that runs.
+function haInfo(s) {
+  if (!s?.ha) return null;
+  const here = !!s.ha.here;
+  const st = s.haState || '';
+  const copy = s.haReplicaAt ? `copy ${ago(s.haReplicaAt)}` : '';
+  const detail = [s.haDetail, s.haLock ? `lock: ${s.haLock}` : ''].filter(Boolean).join(' · ') || null;
+  const runHere = 'High-availability app: it runs here because this node holds the virtual IP.';
+  if (st === 'running') return { cls: 'good', label: 'HA · running here', title: runHere, detail, busy: null };
+  if (st === 'starting' || st === 'stopping') {
+    const what = st === 'starting' ? 'Starting…' : 'Stopping…';
+    return { cls: 'warn', label: `HA · ${st}`, title: `${runHere} ${what}`, detail, busy: what };
+  }
+  if (st === 'waiting') return { cls: 'warn', label: 'HA · waiting', title: 'Waiting before it starts here.', detail, busy: 'Waiting…' };
+  if (st === 'failed') return { cls: 'crit', label: 'HA · failed', title: detail || 'The app failed to start here.', detail, busy: 'Failed' };
+  if (st === 'missing') return { cls: 'warn', label: 'HA · not on this node', title: 'This node has no copy of the app yet.', detail, busy: null };
+  if (here) return { cls: 'idle', label: 'HA · stopped here', title: 'High-availability app: this node holds the virtual IP, but the app is stopped.', detail, busy: null };
+  const why = 'High-availability app: this is the standby copy. It starts here if this node takes over the virtual IP.';
+  return { cls: '', label: `HA · standby${copy ? ` · ${copy}` : ''}`, title: `${why}${detail ? ` ${detail}` : ''}`,
+    detail, busy: null, standby: true };
+}
 
 function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compact }, section) {
   let timer, stopped = false;
@@ -291,9 +317,13 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     const standalone = cs.filter((c) => !known.has(c.Labels?.[PROJECT] || ''));
     if (standalone.length) groups.push({ key: 'standalone', containers: standalone });
 
-    const pending = groups.map((g) => ({ label: g.stack?.name || 'standalone', names: outdated(g.containers, upd) }))
+    // The all-nodes Apps page leaves the standby copies out: the node that holds the virtual
+    // IP lists the app already, and repeating it once per member says nothing new.
+    const shown = (g) => !view?.hideStandby || !g.stack?.ha || g.stack.ha.here;
+    const pending = groups.filter(shown)
+      .map((g) => ({ label: g.stack?.name || 'standalone', names: outdated(g.containers, upd) }))
       .filter((p) => p.names.length);
-    const visible = groups.filter((g) => match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image))
+    const visible = groups.filter((g) => shown(g) && match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image))
       && (!view?.onlyUpdates?.() || outdated(g.containers, upd).length));
     view?.onCount?.(visible.length, groups.length);
     const u = data.updates || {};
@@ -301,7 +331,8 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     clear(body,
       strip ? updateStrip(pending) : null,
       visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
-        : h('div.card.empty', stacks.length || cs.length ? 'Nothing matches the filter.'
+        : h('div.card.empty', stacks.length || cs.length
+          ? (!filter.value.trim() && !view?.onlyUpdates?.() && !groups.some(shown) ? 'Its apps are HA copies that run on the node holding the virtual IP.' : 'Nothing matches the filter.')
           : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
       compact ? null : h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
   }
@@ -318,7 +349,8 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     const active = g.containers.filter(ctActive).length;
     const total = s ? s.total : g.containers.length;
     // An HA app's copy on a node without the virtual IP is meant to be stopped.
-    const haStandby = !!(s?.ha && !s.ha.here && running === 0);
+    const ha = haInfo(s);
+    const haStandby = !!ha?.standby;
     const troubled = !haStandby && (total > 0 && running < total || g.containers.some(ctTrouble));
     const sj = key ? stackJob(key) : null;
     const working = stackJobRunning(sj);
@@ -331,15 +363,16 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     if (s) {
       title = s.name;
       sub = s.file || s.dir || '';
-      const cls = !total || haStandby ? 'idle' : running === total ? 'good' : running ? 'warn' : 'crit';
-      status = h('span.status', { class: cls }, haStandby ? 'Standby' : !total ? 'Not started' : `${running}/${total} running`);
+      const cls = ha?.busy ? ha.cls : !total || haStandby ? 'idle' : running === total ? 'good' : running ? 'warn' : 'crit';
+      status = h('span.status', { class: cls, title: ha?.detail || null },
+        ha?.busy || (haStandby ? 'Standby' : !total ? 'Not started' : `${running}/${total} running`));
       const act = (action, opts = {}) => async () => {
         const label = STACK_ACTION[action].label;
         if (opts.confirm && !await confirmAction(`${label}: ${s.name}`, opts.confirm, label, !!opts.danger)) return;
         runStack(s.name, action);
       };
       const mv = (data.moves || []).find((m) => m.stack === s.name && (m.from === node.id || m.to === node.id));
-      const haAway = s.ha && !s.ha.here ? 'An HA app: it runs on the node that holds the virtual IP, and starts there on its own' : false;
+      const haAway = ha?.standby ? 'An HA app: it runs on the node that holds the virtual IP, and starts there on its own' : false;
       const busyWhy = working ? `${stackJobLine(sj)} Wait for it to finish.` : mv ? 'It\'s being moved. Wait for it to finish.' : false;
       let primary = null;
       if (working) {
@@ -365,7 +398,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
         { sep: true },
         { label: 'Logs (all containers)', hidden: !total, onclick: () => showStackLogs(s.name, g.containers.map(cname)) },
         { label: 'Last action\'s log', hidden: !sj, onclick: () => showStackLog(api, s.name) },
-        { label: 'Edit compose file…', hidden: !s.inRoot, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
+        { label: 'Edit compose file…', hidden: !s.inRoot || haStandby, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
         { sep: true },
         { label: 'Back up now', hidden: !s.inRoot, disabled: busyWhy, onclick: () => backupNow(api, [s.name], running > 0) },
         { label: 'Move to another node…', hidden: !s.inRoot || !!s.movedTo || !!s.ha, disabled: busyWhy,
@@ -391,10 +424,9 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
           : queued ? h('span.badge', { title: 'Updates after what is updating now' }, 'Queued')
           : updates ? h('span.badge.update', { title: `Updates for ${names.join(', ')}` }, `${updates > 1 ? 'Updates' : 'Update'}: ${shortList(names)}`) : null,
           s && !s.filesExist ? h('span.badge', 'managed elsewhere') : s && !s.inRoot ? h('span.badge', 'outside ~/docker') : null,
-          s?.ha ? h('a.badge', { href: '#/cluster', class: s.ha.here ? 'good' : '',
-            title: s.ha.here ? 'High-availability app: it runs here because this node holds the virtual IP.'
-              : 'High-availability app: this is a standby copy. It starts here if this node takes over the virtual IP.' },
-          s.ha.here ? 'HA' : 'HA · standby copy') : null,
+          s?.ha ? h('button.badge.badge-btn.ha-chip', { class: ha?.cls || '', title: ha?.title || 'High-availability app', onclick: (e) => {
+            e.stopPropagation(); openHAApp(s.name, () => load());
+          } }, ha?.label || 'HA') : null,
           s?.movedTo ? h('span.badge.warn', { title: `This copy was moved to ${s.movedTo} and left stopped. Remove it once the new one works.` }, `moved to ${s.movedTo}`) : null,
           s && moveOf(s.name) ? h('button.badge.updating.badge-btn', { title: 'Show the move', onclick: () => showMove(moveOf(s.name).id).then(() => load()) },
             h('span.spinner.small', { 'aria-hidden': 'true' }), moveLine(moveOf(s.name))) : null),
@@ -406,7 +438,8 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
       open ? h('div.app-body', result ? resultEl(result, g.containers) : null, g.containers.length
         ? g.containers.sort((a, b) => cname(a).localeCompare(cname(b))).map((c) => containerEl(c, upd, updating))
         : h('div.faint', { style: { padding: '10px 14px' } }, working ? `${stackJobLine(sj)} Its containers show up here once they are created.`
-          : 'No containers. Start the stack to create them.')) : null);
+          : haStandby ? 'This node keeps a copy; it starts here only if it takes over the virtual IP.'
+            : 'No containers. Start the stack to create them.')) : null);
   }
 
   // How a stack's last action went wrong, with its log and the container's logs.
