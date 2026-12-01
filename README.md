@@ -240,12 +240,17 @@ password. To use the terminal on a node, your user needs an account in `wheel` t
 **For all nodes (main page):** see every node with its version and channel, update the OS on
 several nodes at once, switch their channel, and update containers on all nodes.
 
-**Cluster (sidebar):** settings for all nodes together: a [virtual IP](#cluster) with two or
-more member nodes, [shares mounted on every node](#cluster-shares), and
-[high-availability apps](#high-availability-apps) that run wherever the virtual IP is.
+**Docker (sidebar):** every node's compose stacks and containers, one section per node, behind a
+single filter. **Compose…** writes or edits a `compose.yml` on any node from here, so no node has
+to be opened first; the **⋯** menu on a stack holds logs, backups, moves and high availability.
 
-**Activity (sidebar):** who changed what and when, on every node or one: dashboard actions, API
-token (MCP) actions, logins and pairings, and whether each worked.
+**Settings (sidebar)** holds the pages that belong to no single node, one menu on the left:
+**Cluster** (a [virtual IP](#cluster) with two or more member nodes,
+[shares mounted on every node](#cluster-shares), and
+[high-availability apps](#high-availability-apps) that run wherever the virtual IP is),
+**Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
+node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
+worked), and **Account** (picture, theme, logging out).
 
 **For each node:** the title bar's **⋯** menu reboots or shuts the node down, and the tabs hold
 the rest:
@@ -254,7 +259,7 @@ the rest:
 |---|---|
 | Overview | CPU, memory, disks, network, temperatures, uptime, OS version |
 | Updates | Current OS image, available update, last update and its log; update or roll back. **Automatic updates** on a schedule, **Gotify messages** about updates and failed backups, and the release channel |
-| Docker | **Apps:** your compose stacks and their containers: start, stop, update, edit, remove, back up, move to another node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available. Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. **Backups:** apps archived on a schedule or now, kept per app. **Images** and **Volumes & networks** for cleanup. **Settings:** the Docker engine on or off |
+| Docker | **Stacks:** your compose stacks and their containers: start, stop, update, edit, remove, back up, move to another node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available. Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. **Backups:** apps archived on a schedule or now, kept per app. **Images** and **Volumes & networks** for cleanup. **Settings:** the Docker engine on or off |
 | Files | **Files:** your home folder and network shares, like a desktop file manager: list or grid view with image thumbnails, a sidebar with Home, the shares and folders you pin, click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows, Enter, Backspace, F2, Delete, Ctrl+A, Ctrl+C/X/V), and drag onto a folder or breadcrumb to move (Ctrl to copy). Edit, upload, download, rename, delete, with the same permissions as over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick where it goes and what happens to files that already exist), in the background with progress and Cancel. **Network shares:** NFS and SMB shares from a NAS, mounted under `/var/mnt` for your containers: add, test, mount, unmount, remove |
 | Network | IPv4 per connection (DHCP or static, gateway, DNS), undone after 2 minutes unless kept; the dashboard's addresses, port and certificate fingerprint; the SSH server; NetBird. The virtual IP is under [Cluster](#cluster) |
 | System | **General:** hostname, time zone, network time, and other services (smartd, the QEMU guest agent) on or off. **Users:** wheel and docker membership, login shell, password, lock, add and delete, and the boot services that set them for every user. **Logs:** the system journal, the kernel, or one service; filter, follow live, download. **Export & import:** every app's config plus the server's own settings in one file, and restoring it here or on a new server |
@@ -265,7 +270,7 @@ addresses (Backup, System → Settings, Features, Activity) still lead to where 
 
 ### Cluster
 
-The **Cluster** page in the sidebar holds settings that belong to no single node. It's on the
+The **Cluster** page (under Settings) holds settings that belong to no single node. It's on the
 main node (a member standing in for it shows it too, read-only).
 
 #### Virtual IP
@@ -398,8 +403,8 @@ places.
   - Installing shows each step live: the image downloads with a progress bar, starting the
     containers, and checking that they stay up, with the log in the same dialog. Hiding it
     doesn't stop anything; the app's row keeps showing the progress.
-  - **Custom compose** on a node's Apps tab is the plain editor: write or paste your own
-    `compose.yml`.
+  - **Compose…** on the Docker page is the plain editor: write or paste your own `compose.yml`
+    and pick the node it goes on.
 - **Saving** checks the file with `docker compose config` first and keeps the old version as
   `compose.yml.bak`.
 - **Pull & recreate** and **Update** get newer images and recreate the containers. Data in
@@ -526,8 +531,8 @@ stop and update apps, and install OS updates or reboot.
 
 There are no tools for files, the terminal or secrets: Gotify tokens, `.env` values and
 passwords never reach a model. Changes go through the same checks as the dashboard, and
-**Activity** in the sidebar (and the journal, `journalctl -u dashboard`) records each one with the
-token's name.
+**Activity** under Settings (and the journal, `journalctl -u dashboard`) records each one with
+the token's name.
 
 | Access | Can |
 |---|---|

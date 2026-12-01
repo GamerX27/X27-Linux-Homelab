@@ -162,7 +162,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
     });
   }
 
-  const v = await modal(create ? 'Custom app' : `Edit ${name}`, body, [
+  const v = await modal(create ? 'New stack' : `Edit ${name}`, body, [
     { label: 'Cancel', value: false },
     { label: 'Save', onclick: save(false) },
     { label: create ? 'Save & start' : 'Save & recreate', class: 'primary', onclick: save(true) },

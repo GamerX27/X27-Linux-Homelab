@@ -101,10 +101,10 @@ export function showUpdateLog(api, title = 'Update log') {
 // Docker's sub-tabs. They share one renderer, which shows the section it's given; the
 // group puts its filter, refresh and New stack next to the sub-tab pills (ctx.tools).
 export const renderDockerApps = (el, ctx) => renderDocker(el, ctx, 'Apps');
-// One node's apps on the Apps page, which lists every node. view: { filter (a shared filter
+// One node's stacks on the Docker page, which lists every node. view: { filter (a shared filter
 // input), onlyUpdates () → bool, hideStandby (leave out HA copies that run elsewhere),
-// onCount (shown, total) }. Compact: the update strip shows only when there's something to
-// say, and the "new stacks go in" hint is left out.
+// onCount (shown, total) }. Compact: the update strip shows only when there's something to act
+// on, in one line, and the "new stacks go in" hint is left out.
 export const renderNodeApps = (el, ctx) => renderDocker(el, { ...ctx, compact: true }, 'Apps');
 export const renderDockerImages = (el, ctx) => renderDocker(el, ctx, 'Images');
 export const renderDockerVolumes = (el, ctx) => renderDocker(el, ctx, 'Volumes');
@@ -152,12 +152,13 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   const filter = view?.filter || h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
   const onFilter = () => { if (data.containers) draw(); };
   if (view?.filter) view.filter.addEventListener('input', onFilter);
-  const newStackBtn = h('a.btn.primary', { href: `#/apps/install?node=${encodeURIComponent(node?.id || 'local')}` }, icon('plus', 15), 'Install app');
+  const newStackBtn = h('a.btn.primary', { href: `#/docker/install?node=${encodeURIComponent(node?.id || 'local')}` }, icon('plus', 15), 'Install app');
   const customBtn = h('button.btn', { onclick: () => openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }),
     title: 'Write or paste your own compose.yml' }, 'Custom compose');
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
   const toolEls = [view?.filter ? null : filter, refreshBtn, section === 'Apps' ? customBtn : null, section === 'Apps' ? newStackBtn : null];
-  // On the Apps page the page has the filter and New app, and each node refreshes on its own.
+  // On the Docker page the page has the filter, Compose and Install app, and each node
+  // refreshes on its own.
   if (compact) clear(el, body);
   else if (tools) { clear(tools, toolEls); clear(el, body); }
   else clear(el, h('div.stack', h('div.row', h('span.spacer'), toolEls), body));
@@ -296,8 +297,8 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
       : h('span.status.good', 'All images up to date');
     const checked = u.checkedAt ? when(u.checkedAt).replace(/^.*\((.*)\)$/, '$1') : '';
     const strip = h('div.update-strip', { class: running ? 'running' : '', role: 'status' }, status,
-      !running && !u.checking && pending.length ? h('span.muted.update-list', { title: summary }, pending.map((p) => `${p.label}: ${shortList(p.names)}`).join(' · ')) : null,
-      !running && checked ? h('span.faint', `· checked ${checked}`) : null,
+      !compact && !running && !u.checking && pending.length ? h('span.muted.update-list', { title: summary }, pending.map((p) => `${p.label}: ${shortList(p.names)}`).join(' · ')) : null,
+      !compact && !running && checked ? h('span.faint', `· checked ${checked}`) : null,
       u.error ? h('span.faint', `· ${u.error}`) : null, h('span.spacer'), running ? logBtn : null, check, all);
     // The last run's result, until dismissed.
     const last = job && !running && job.id !== dismissed ? h('div.notice.update-result', { class: job.phase === 'failed' ? 'failed' : 'done' },
@@ -334,7 +335,8 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
       visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
         : h('div.card.empty', stacks.length || cs.length
           ? (!filter.value.trim() && !view?.onlyUpdates?.() && !groups.some(shown) ? 'Its apps are HA copies that run on the node holding the virtual IP.' : 'Nothing matches the filter.')
-          : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
+          : compact ? 'No stacks on this node yet. Use Compose… or Install app above.'
+            : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
       compact ? null : h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
   }
 

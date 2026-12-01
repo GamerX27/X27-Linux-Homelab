@@ -128,8 +128,8 @@ export function nodeTable(list, { refreshNodes, manage = false }) {
     h('td.usage-cell', up ? usage(memPct) : h('span.faint', '—')),
     h('td', up ? h('div.row.tight',
       h('span', { class: s.containers && s.running < s.containers ? 'warn-text' : '' }, `${s.running}/${s.containers} running`),
-      s.containersUpdating ? h('a.badge.updating', { href: `#/apps?node=${encodeURIComponent(n.id)}` }, 'updating')
-      : s.containerUpdates ? h('a.badge.update', { href: `#/apps?node=${encodeURIComponent(n.id)}` },
+      s.containersUpdating ? h('a.badge.updating', { href: `#/docker?node=${encodeURIComponent(n.id)}` }, 'updating')
+      : s.containerUpdates ? h('a.badge.update', { href: `#/docker?node=${encodeURIComponent(n.id)}` },
         `${s.containerUpdates} update${s.containerUpdates > 1 ? 's' : ''}`) : null) : h('span.faint', '—')),
     h('td.actions', items.length ? menu(items, `Actions for ${n.name}`) : open ? icon('chevron-right', 16) : null));
   });
@@ -257,7 +257,7 @@ export async function runContainerUpdates(ctNodes, refreshNodes) {
         return !jobRunning(j);
       }, 2000, 60 * 60000);
       const log = (await api.get(`${base}/log`).catch(() => ({}))).text;
-      if (!finished) set('ct', n.id, 'warn', 'Still updating, see its Apps tab', log);
+      if (!finished) set('ct', n.id, 'warn', 'Still updating, see its Docker tab', log);
       else set('ct', n.id, j.phase === 'failed' ? 'crit' : 'good', jobSummary(j), log);
     } catch (e) { set('ct', n.id, 'crit', e.message); }
   }));

@@ -48,7 +48,7 @@ function attention(list, job, refreshNodes) {
     });
     items.push({ cls: 'warn', title: `${plural(total, 'app update')}`, sub: what.join(' · '),
       actions: [
-        h('a.btn.small', { href: '#/apps?updates=1' }, 'Review'),
+        h('a.btn.small', { href: '#/docker?updates=1' }, 'Review'),
         h('button.btn.small.primary', { onclick: async () => {
           if (!await confirmContainerUpdates(ct)) return;
           runContainerUpdates(ct, refreshNodes);

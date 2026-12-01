@@ -201,7 +201,7 @@ export function renderStorage(el, { api, node }) {
     const up = m.state === 'mounted' || m.state === 'mounting';
     return h('tr',
       h('td', h('a.share-name', { href: browse(m), title: `Browse ${m.mountPoint}` }, m.name),
-        m.cluster ? h('a.badge.gap-left', { href: '#/cluster', title: 'The main node mounts this share on several nodes; change it on the Cluster page.' }, 'Managed by Cluster') : null,
+        m.cluster ? h('a.badge.gap-left', { href: '#/settings/cluster', title: 'The main node mounts this share on several nodes; change it under Settings → Cluster.' }, 'Managed by Cluster') : null,
         h('div.sub.mono.mount-point', m.mountPoint), h('div.sub.mono.phone-share', source(m))),
       h('td.col-share', h('span.mono', source(m)),
         h('div.sub', [m.type.toUpperCase() + (m.version ? ` ${m.version}` : ''), m.readOnly ? 'read-only' : null,
@@ -215,12 +215,12 @@ export function renderStorage(el, { api, node }) {
           load();
         } },
         { label: 'Browse files', onclick: () => { location.hash = browse(m); } },
-        { label: 'Edit…', onclick: () => mountDialog(m), disabled: m.cluster ? 'A cluster share: change it under Cluster → Shared storage' : false },
+        { label: 'Edit…', onclick: () => mountDialog(m), disabled: m.cluster ? 'A cluster share: change it under Settings → Cluster → Shared storage' : false },
         { label: 'Copy path', onclick: async () => {
           try { await navigator.clipboard.writeText(m.mountPoint); toast('Path copied.'); } catch { toast('Couldn\'t copy', true); }
         } },
         { label: 'Logs', onclick: () => { location.hash = `#/n/${encodeURIComponent(node.id)}/system/logs?unit=${encodeURIComponent(m.unit)}`; } },
-        { label: 'Remove…', danger: true, onclick: () => remove(m), disabled: m.cluster ? 'A cluster share: remove it under Cluster → Shared storage' : false },
+        { label: 'Remove…', danger: true, onclick: () => remove(m), disabled: m.cluster ? 'A cluster share: remove it under Settings → Cluster → Shared storage' : false },
       ], `Actions for ${m.name}`)));
   }
 
@@ -229,7 +229,7 @@ export function renderStorage(el, { api, node }) {
       title: 'Network shares',
       actions: h('button.btn.primary', { onclick: () => mountDialog(null) }, 'Add share…'),
       intro: ['NFS and SMB shares mounted on ', node.name, ' under ', h('code', '/var/mnt'), ', for your containers. For the same share on several nodes, use ',
-        h('a', { href: '#/cluster' }, 'Cluster'), '.'],
+        h('a', { href: '#/settings/cluster' }, 'Settings → Cluster'), '.'],
       help: h('p', 'Give containers the folder as a volume. Mounts stay across reboots and OS updates; a server that\'s down never stops the node from booting.'),
     },
     mounts.length ? h('div.table-wrap', h('table.mounts-table',

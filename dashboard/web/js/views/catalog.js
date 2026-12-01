@@ -6,7 +6,7 @@ import { pickFolder } from './folderpicker.js';
 
 // Install an app: the built-in catalog (internal/catalog) as a grid of cards, for one node at
 // a time, since each node says which GPUs it has and what's installed there already.
-// #/apps/install?node=<id>&q=<text>&cat=<category>
+// #/docker/install?node=<id>&q=<text>&cat=<category>
 export function renderCatalog(el, { nodes, menuButton, query }) {
   const online = () => nodes().filter((n) => n.online && !n.absent);
   let nodeId = query.get('node') || '';
@@ -27,7 +27,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     if (nodeId) q.set('node', nodeId);
     if (filter.value.trim()) q.set('q', filter.value.trim());
     if (cat) q.set('cat', cat);
-    history.replaceState(null, '', `#/apps/install${q.size ? `?${q}` : ''}`);
+    history.replaceState(null, '', `#/docker/install${q.size ? `?${q}` : ''}`);
   }
 
   function drawNodes() {
@@ -115,7 +115,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
   clear(el,
     h('div.page-head',
       h('div.row', menuButton(), h('div',
-        h('a.back-link', { href: '#/apps' }, '← Apps'),
+        h('a.back-link', { href: '#/docker' }, '← Docker'),
         h('h1', 'Install an app'),
         h('div.sub', 'Ready-made apps, set up for your hardware. Pick one to install it.'))),
       h('label.field.inline-field', 'Install on', nodeSel)),
@@ -281,7 +281,7 @@ const STEPS = [['saved', 'Saved'], ['pulling', 'Downloading'], ['starting', 'Sta
 
 // Follows an install from the first download to its containers settling, in one dialog
 // with its log, so nothing closes underneath. Closing it doesn't stop anything: the
-// app's row on the Apps page keeps showing what happens.
+// app's row on the Docker page keeps showing what happens.
 function installProgress(a, n, nodeApi, r) {
   const name = r.job?.stack;
   const steps = h('ol.stepper');

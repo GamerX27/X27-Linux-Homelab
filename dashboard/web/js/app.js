@@ -1,7 +1,7 @@
 import { h, clear, icon, toast, modal, autoPending, menu, confirmAction } from './ui.js';
 import * as api from './api.js';
 import { renderHome } from './views/home.js';
-import { renderApps } from './views/apps.js';
+import { renderDockerHub } from './views/dockerhub.js';
 import { renderCatalog } from './views/catalog.js';
 import { renderNodes, nodeState } from './views/fleet.js';
 import { renderUpdatesHub } from './views/updatehub.js';
@@ -18,16 +18,13 @@ import { renderSettings } from './views/settings.js';
 import { renderRollout } from './views/rollout.js';
 import { renderUsers } from './views/users.js';
 import { renderLogs } from './views/logs.js';
-import { renderActivity } from './views/changes.js';
-import { renderIntegrations } from './views/integrations.js';
-import { renderCluster } from './views/cluster.js';
 import { renderBackups, renderExport } from './views/backup.js';
 import { renderGroup } from './views/group.js';
 
 const TABS = [
   ['overview', 'Overview', renderOverview],
   ['updates', 'Updates', renderUpdates],
-  ['docker', 'Docker', renderGroup([['apps', 'Apps', renderDockerApps], ['backups', 'Backups', renderBackups],
+  ['docker', 'Docker', renderGroup([['apps', 'Stacks', renderDockerApps], ['backups', 'Backups', renderBackups],
     ['images', 'Images', renderDockerImages], ['volumes', 'Volumes & networks', renderDockerVolumes], ['settings', 'Settings', renderDockerSettings]])],
   ['files', 'Files', renderGroup([['files', 'Files', renderFiles], ['shares', 'Network shares', renderStorage]])],
   ['network', 'Network', renderNetwork],
@@ -37,14 +34,19 @@ const TABS = [
 ];
 
 // Pages that moved, so old links and bookmarks still land in the right place. Keys are a tab
-// or tab/sub-tab; '#/activity' is the sidebar page, filtered to the node.
+// or tab/sub-tab; '#/settings/changes' is the Activity page, filtered to the node.
 const ALIASES = {
   storage: 'files/shares', logs: 'system/logs', users: 'system/users',
   settings: 'system/general', 'system/settings': 'system/general',
   features: 'updates', 'system/features': 'updates',
   backup: 'docker/backups', 'backup/backups': 'docker/backups', 'backup/export': 'system/export',
-  activity: '#/activity', 'system/activity': '#/activity',
+  activity: '#/settings/changes', 'system/activity': '#/settings/changes',
 };
+
+// Pages that changed address, so old links and bookmarks still land on them: #/apps is the
+// Docker page, and Cluster, Integrations and Activity now live under Settings.
+const MOVED = [['#/apps', '#/docker'], ['#/cluster', '#/settings/cluster'],
+  ['#/integrations', '#/settings/integrations'], ['#/activity', '#/settings/changes']];
 
 const root = document.getElementById('root');
 const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null };
@@ -113,14 +115,11 @@ function showApp() {
       h('div.brand', icon('server', 22), 'Homelab'),
       h('div.side-label', 'Global'),
       h('a.side-link', { href: '#/', 'data-route': 'home' }, icon('home', 16), h('span.name', 'Home')),
-      h('a.side-link', { href: '#/apps', 'data-route': 'apps' }, icon('grid', 16), h('span.name', 'Apps')),
+      h('a.side-link', { href: '#/docker', 'data-route': 'docker' }, icon('box', 16), h('span.name', 'Docker')),
       h('a.side-link', { href: '#/nodes', 'data-route': 'nodes' }, icon('server', 16), h('span.name', 'Nodes')),
       h('a.side-link', { href: '#/storage', 'data-route': 'storage' }, icon('folder', 16), h('span.name', 'Storage & backups')),
       h('a.side-link', { href: '#/updates', 'data-route': 'updates' }, icon('download', 16), h('span.name', 'Updates')),
       h('a.side-link', { href: '#/settings', 'data-route': 'settings' }, icon('pencil', 16), h('span.name', 'Settings')),
-      h('a.side-link', { href: '#/cluster', 'data-route': 'cluster' }, icon('cluster', 16), h('span.name', 'Cluster')),
-      h('a.side-link', { href: '#/integrations', 'data-route': 'integrations' }, icon('plug', 16), h('span.name', 'Integrations')),
-      h('a.side-link', { href: '#/activity', 'data-route': 'activity' }, icon('history', 16), h('span.name', 'Activity')),
       h('div.side-label', 'Nodes'),
       nav,
       h('div.side-foot',
@@ -234,7 +233,7 @@ function drawBanner() {
   clear(shell.banner,
     h('strong', `Standing in for ${main}.`),
     ` ${state.me.hostname} holds the virtual IP and shows ${main}'s dashboard here`,
-    mainUp ? `, though ${main} is up again (move the virtual IP back under Cluster). ` : '. ',
+    mainUp ? `, though ${main} is up again (move the virtual IP back under Settings → Cluster). ` : '. ',
     off.length ? h('strong', `Offline: ${off.join(', ')}. `) : null,
     // Worth saying plainly: the apps below are this machine's, not the main node's.
     `Apps and files on these pages are ${state.me.hostname}'s own. `,
@@ -250,15 +249,12 @@ function renderNav() {
       h('span.dot', { class: cls, 'aria-label': label }), h('span.name', n.name),
       n.summary?.updateAvailable && !autoPending(n.summary) ? h('span.badge.update', { title: 'OS update available' }, '') : null);
   }));
-  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.integrations && !cur.cluster && !cur.activity && !cur.apps && !cur.nodes && !cur.storageHub && !cur.updatesHub && !cur.settings);
-  shell.app.querySelector('[data-route=apps]').classList.toggle('active', !!cur.apps);
+  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.dockerHub && !cur.nodes && !cur.storageHub && !cur.updatesHub && !cur.settings);
+  shell.app.querySelector('[data-route=docker]').classList.toggle('active', !!cur.dockerHub);
   shell.app.querySelector('[data-route=nodes]').classList.toggle('active', !!cur.nodes);
   shell.app.querySelector('[data-route=storage]').classList.toggle('active', !!cur.storageHub);
   shell.app.querySelector('[data-route=updates]').classList.toggle('active', !!cur.updatesHub);
   shell.app.querySelector('[data-route=settings]').classList.toggle('active', !!cur.settings);
-  shell.app.querySelector('[data-route=cluster]').classList.toggle('active', !!cur.cluster);
-  shell.app.querySelector('[data-route=integrations]').classList.toggle('active', !!cur.integrations);
-  shell.app.querySelector('[data-route=activity]').classList.toggle('active', !!cur.activity);
 }
 
 function findNode(id) {
@@ -303,16 +299,13 @@ function parseRoute() {
     return { id: null, storageHub: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? m[1] : 'backups' };
   }
   if (/^#\/nodes\b/.test(location.hash)) return { id: null, nodes: true };
-  if (/^#\/apps\/install\b/.test(location.hash)) return { id: null, apps: true, install: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
-  if (/^#\/apps\b/.test(location.hash)) return { id: null, apps: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
+  if (/^#\/(?:docker|apps)\/install\b/.test(location.hash)) return { id: null, dockerHub: true, install: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
+  if (/^#\/(?:docker|apps)\b/.test(location.hash)) return { id: null, dockerHub: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
   if (/^#\/settings\b/.test(location.hash)) {
     const m = location.hash.match(/^#\/settings\/([^?]*)/);
     return { id: null, settings: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? decodeURIComponent(m[1]) : '' };
   }
-  if (/^#\/integrations\b/.test(location.hash)) return { id: null, integrations: true };
-  if (/^#\/cluster\b/.test(location.hash)) return { id: null, cluster: true };
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
-  if (/^#\/activity\b/.test(location.hash)) return { id: null, activity: true, query };
   const m = location.hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
   if (!m) return { id: null };
   const r = { id: decodeURIComponent(m[1]), tab: m[2] || 'overview', sub: m[3] || '', query };
@@ -344,6 +337,14 @@ document.addEventListener('keydown', (e) => {
 
 function route() {
   if (!state.me || !shell) return;
+  // Keep old addresses working: the page renders where it moved to, not on the old path.
+  for (const [from, to] of MOVED) {
+    const rest = location.hash.slice(from.length);
+    if (location.hash.startsWith(from) && (rest === '' || !/^[a-z]/.test(rest))) {
+      history.replaceState(null, '', to + rest);
+      break;
+    }
+  }
   stopView();
   renderNav();
   const r = parseRoute();
@@ -368,25 +369,13 @@ function route() {
     state.cleanup = renderCatalog(main, { nodes: () => state.nodes, menuButton, query: r.query });
     return;
   }
-  if (r.apps) {
-    state.cleanup = renderApps(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query });
+  if (r.dockerHub) {
+    state.cleanup = renderDockerHub(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query });
     return;
   }
   if (r.settings) {
     state.cleanup = renderPrefs(main, { menuButton, nodes: () => state.nodes, query: r.query, sub: r.sub, me: state.me,
       avatar: avatar, profileDialog, themeSelect, logout });
-    return;
-  }
-  if (r.integrations) {
-    state.cleanup = renderIntegrations(main, { menuButton });
-    return;
-  }
-  if (r.cluster) {
-    state.cleanup = renderCluster(main, { menuButton });
-    return;
-  }
-  if (r.activity) {
-    state.cleanup = renderActivity(main, { menuButton, nodes: () => state.nodes, query: r.query });
     return;
   }
   if (r.away) { location.replace(r.moved); return; }

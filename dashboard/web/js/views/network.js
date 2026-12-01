@@ -56,7 +56,7 @@ export function renderNetwork(el, { api, node, refreshNodes }) {
       title: 'Dashboard access',
       status: h('span.badge', d.mode === 'main' ? 'main node' : 'node'),
       intro: 'Where this node\'s dashboard answers, and the certificate browsers and MCP clients see.',
-      foot: [d.mode === 'main' ? ['A ', h('a', { href: '#/cluster' }, 'virtual IP'), ' that reaches the dashboard whichever node is up is set up under Cluster. '] : null,
+      foot: [d.mode === 'main' ? ['A ', h('a', { href: '#/settings/cluster' }, 'virtual IP'), ' that reaches the dashboard whichever node is up is set up under Settings → Cluster. '] : null,
         'Same as ', h('code', 'dashboard status'), ' and ', h('code', 'dashboard port'), ' on the node; pairing and turning the dashboard off are done there.'],
     },
     kv([
