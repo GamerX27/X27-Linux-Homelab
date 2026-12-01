@@ -19,6 +19,7 @@ export const projectName = (s) => s.toLowerCase().replace(/[^a-z0-9_-]/g, '').re
 // Per action: while running, when done, and as a menu label.
 export const STACK_ACTION = {
   start: { ing: 'Starting', done: 'started', label: 'Start' },
+  install: { ing: 'Installing', done: 'installed', label: 'Install' },
   resume: { ing: 'Starting', done: 'started', label: 'Start' },
   stop: { ing: 'Stopping', done: 'stopped', label: 'Stop' },
   restart: { ing: 'Restarting', done: 'restarted', label: 'Restart' },
@@ -31,7 +32,8 @@ const actionOf = (j) => STACK_ACTION[j.action] || { ing: 'Working', done: 'done'
 export const stackJobRunning = (j) => !!j && !j.finishedAt;
 
 // "Starting…" / "Checking containers…" while a job runs.
-export const stackJobLine = (j) => j.phase === 'checking' ? 'Checking containers…' : `${actionOf(j).ing}…`;
+export const stackJobLine = (j) => j.phase === 'checking' ? 'Checking containers…'
+  : j.phase === 'pulling' ? 'Downloading images…' : j.phase === 'starting' ? 'Starting containers…' : `${actionOf(j).ing}…`;
 
 // How a finished job ended, as one sentence.
 export function stackJobResult(j) {

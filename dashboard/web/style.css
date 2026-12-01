@@ -992,3 +992,11 @@ td.actions { text-align: right; width: 40px; }
 .catalog-advanced[open] { display: flex; flex-direction: column; gap: 12px; }
 .catalog-compose[open] { display: flex; flex-direction: column; gap: 8px; }
 .app-row-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
+.node-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.node-pick-btn { display: flex; align-items: center; gap: 10px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+.node-pick-btn:hover, .node-pick-btn:focus-visible { border-color: var(--accent); }
+.node-pick-btn .faint { font-size: 12px; }
+.install-progress .stepper { grid-template-columns: repeat(4, 1fr); }
+.install-links { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.install-log { max-height: 30vh; }

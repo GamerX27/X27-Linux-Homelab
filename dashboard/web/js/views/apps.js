@@ -87,7 +87,7 @@ export function renderApps(el, { nodes, refreshNodes, menuButton, query }) {
   clear(el,
     h('div.page-head',
       h('div.row', menuButton(), h('div', h('h1', 'Apps'), h('div.sub', 'Every app on every node'))),
-      h('a.btn.primary', { href: only ? `#/apps/install?node=${encodeURIComponent(only)}` : '#/apps/install' }, icon('plus', 15), 'Install app')),
+      h('button.btn.primary', { onclick: () => pickNode(nodes(), only) }, icon('plus', 15), 'Install app')),
     h('div.stack',
       h('div.row.apps-tools', filter, chips, h('span.spacer'), nodeSel),
       list));
@@ -103,4 +103,25 @@ export function renderApps(el, { nodes, refreshNodes, menuButton, query }) {
   };
   document.addEventListener('nodes', onNodes);
   return () => { document.removeEventListener('nodes', onNodes); sections.forEach((s) => s.stop?.()); };
+}
+
+// Install app: which node it goes on, then that node's catalog (it knows the node's GPUs).
+async function pickNode(all, only) {
+  const online = all.filter((n) => n.online && !n.absent);
+  if (!online.length) { toast('No node is online.', true); return; }
+  const go = (id) => { location.hash = `#/apps/install?node=${encodeURIComponent(id)}`; };
+  if (only && online.some((n) => n.id === only)) return go(only);
+  if (online.length === 1) return go(online[0].id);
+  let chosen = null;
+  const body = h('div.stack',
+    h('p.muted', { style: { margin: 0 } }, 'Which node should the app run on?'),
+    h('div.node-pick', online.map((n) => h('button.node-pick-btn', { type: 'button', onclick: (e) => {
+      chosen = n.id;
+      // Close the dialog the way Cancel does; the choice is read after it closes.
+      e.currentTarget.closest('.modal').querySelector('.actions .btn').click();
+    } },
+      icon('server', 18),
+      h('div', h('strong', n.name), h('div.faint', n.id === 'local' ? 'main node' : (n.address || '').replace(/:\d+$/, '') || 'online'))))));
+  await modal('Install an app', body, [{ label: 'Cancel', value: null }]);
+  if (chosen) go(chosen);
 }

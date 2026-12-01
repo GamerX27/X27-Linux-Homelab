@@ -392,7 +392,14 @@ places.
     CUDA on NVIDIA); turn on hardware transcoding in Immich's admin settings afterwards.
   - Ports that are already in use are refused before anything is written. Passwords the app needs
     are generated and kept in its `.env`.
-  - **Custom app** (the last card) is the plain editor: write or paste your own `compose.yml`.
+  - The **\*arr stack** installs qBittorrent, Prowlarr, FlareSolverr, Sonarr, Radarr, Bazarr and
+    Seerr together, sharing one data folder in the TRaSH layout (`torrents/` and `media/`), so
+    finished downloads are hardlinked instead of copied.
+  - Installing shows each step live: the image downloads with a progress bar, starting the
+    containers, and checking that they stay up, with the log in the same dialog. Hiding it
+    doesn't stop anything; the app's row keeps showing the progress.
+  - **Custom compose** on a node's Apps tab is the plain editor: write or paste your own
+    `compose.yml`.
 - **Saving** checks the file with `docker compose config` first and keeps the old version as
   `compose.yml.bak`.
 - **Pull & recreate** and **Update** get newer images and recreate the containers. Data in

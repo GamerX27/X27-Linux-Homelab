@@ -148,8 +148,30 @@ func TestBusy(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "udp6"), []byte(`  sl  local_address rem_address   st
    0: 00000000000000000000000000000000:0035 00000000000000000000000000000000:0000 07
 `), 0o644)
-	got := busy(dir, []Port{{8080, "tcp"}, {80, "tcp"}, {53, "both"}, {9000, "tcp"}}, map[string]bool{"9000/tcp": true})
+	got := busy(dir, []Port{{Port: 8080, Proto: "tcp"}, {Port: 80, Proto: "tcp"}, {Port: 53, Proto: "both"}, {Port: 9000, Proto: "tcp"}}, map[string]bool{"9000/tcp": true})
 	if strings.Join(got, ",") != "8080/tcp,53/udp,9000/tcp" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestArrStack(t *testing.T) {
+	a, ok := Get("arr-stack")
+	if !ok {
+		t.Fatal("no arr-stack")
+	}
+	r, err := a.Render(Install{Name: "arr", Options: map[string]string{"data": "/var/mnt/media"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, svc := range []string{"qbittorrent", "prowlarr", "flaresolverr", "sonarr", "radarr", "bazarr", "seerr"} {
+		if !strings.Contains(r.Compose, "container_name: arr_"+svc) {
+			t.Errorf("no %s", svc)
+		}
+	}
+	if strings.Count(r.Compose, `"/var/mnt/media:/data"`) != 5 { // init, qbittorrent, sonarr, radarr, bazarr
+		t.Errorf("data folder not shared:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Notes, "port 8080") {
+		t.Errorf("notes: %s", r.Notes)
 	}
 }

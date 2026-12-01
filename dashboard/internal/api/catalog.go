@@ -153,7 +153,7 @@ func (l *Local) catalogRoutes(mux *http.ServeMux) {
 			return
 		}
 		act(r, what, nil)
-		job, err := l.stackJobs.Start(o, body.Name, "start", false)
+		job, err := l.stackJobs.Start(o, body.Name, "install", false)
 		if err != nil {
 			act(r, "stack start "+body.Name, err)
 			writeJSON(w, http.StatusOK, map[string]any{"startError": err.Error(), "notes": res.Notes})

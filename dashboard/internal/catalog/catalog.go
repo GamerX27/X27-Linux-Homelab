@@ -41,11 +41,13 @@ type Option struct {
 	Help     string `json:"help,omitempty"`
 	Proto    string `json:"proto,omitempty"`    // port: tcp (default), udp or both
 	Advanced bool   `json:"advanced,omitempty"` // folded away in the dialog
+	Link     bool   `json:"link,omitempty"`     // port: a web UI, linked after installing
 }
 
 type Port struct {
-	Port  int    `json:"port"`
-	Proto string `json:"proto"` // tcp, udp or both
+	Port   int    `json:"port"`
+	Proto  string `json:"proto"`            // tcp, udp or both
+	Option string `json:"option,omitempty"` // the option it came from
 }
 
 // GPUUse says what an app does with a GPU and which vendors' it can use.
@@ -283,7 +285,7 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 				}
 				used[key] = o.Label
 			}
-			res.Ports = append(res.Ports, Port{Port: p, Proto: proto})
+			res.Ports = append(res.Ports, Port{Port: p, Proto: proto, Option: o.ID})
 			v = strconv.Itoa(p)
 		case "folder":
 			v = strings.TrimSuffix(v, "/")

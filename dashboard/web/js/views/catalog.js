@@ -1,6 +1,6 @@
-import { h, clear, icon, modal, toast, codeArea, segmented, errorNotice, loadingCard } from '../ui.js';
+import { h, clear, icon, modal, codeArea, segmented, errorNotice, loadingCard, progressBar, bytes } from '../ui.js';
 import * as api from '../api.js';
-import { openStackEditor, showStackLog, stackJobLine } from './stackeditor.js';
+import { stackJobLine } from './stackeditor.js';
 import { portHost } from './docker.js';
 
 // Install an app: the built-in catalog (internal/catalog) as a grid of cards, for one node at
@@ -52,9 +52,8 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     } catch (e) {
       if (stopped || want !== nodeId) return;
       clear(grid, errorNotice(e.status === 404
-        ? `${node()?.name || 'This node'} runs an older dashboard without the app catalog. Update it first, or use a custom compose file.`
+        ? `${node()?.name || 'This node'} runs an older dashboard without the app catalog. Update it first.`
         : e));
-      grid.append(customCard());
       return;
     }
     drawCats(); drawHW(); drawGrid();
@@ -87,7 +86,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     const q = filter.value.trim().toLowerCase();
     const apps = data.apps.filter((a) => (!cat || a.category === cat) &&
       (!q || `${a.name} ${a.description} ${a.category}`.toLowerCase().includes(q)));
-    clear(grid, apps.map((a) => appCard(a)), customCard(), apps.length ? null : h('div.card.empty', 'No app matches.'));
+    clear(grid, apps.map((a) => appCard(a)), apps.length ? null : h('div.card.empty', 'No app matches.'));
   }
 
   function appCard(a) {
@@ -103,29 +102,13 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
       h('p.catalog-desc', a.description));
   }
 
-  function customCard() {
-    return h('button.catalog-card.custom', { type: 'button', onclick: () => custom() },
-      h('div.catalog-card-head',
-        h('span.catalog-icon.generic', icon('pencil', 22)),
-        h('div.catalog-title', h('strong', 'Custom app'), h('span.faint', 'Compose file'))),
-      h('p.catalog-desc', 'Something that isn\'t in the catalog: write or paste your own compose.yml.'));
-  }
-
-  async function custom() {
-    const n = node();
-    if (!n) return;
-    const nodeApi = api.node(n.id);
-    openStackEditor({ api: nodeApi, root: data?.root || '~/docker',
-      onDone: () => toast(`Saved on ${n.name}. It shows up under Apps in a few seconds.`) });
-  }
-
   async function installDialog(a) {
     const n = node();
     const nodeApi = api.node(n.id);
     const r = await openInstall(a, n, nodeApi, data);
     if (!r) return;
     load();
-    afterInstall(a, n, nodeApi, r);
+    installProgress(a, n, nodeApi, r);
   }
 
   clear(el,
@@ -269,24 +252,99 @@ async function openInstall(a, n, nodeApi, data) {
   ]);
 }
 
-// After installing: it's starting, where to open it, and the app's own next steps.
-function afterInstall(a, n, nodeApi, r) {
-  const name = r.job?.stack;
+// The web addresses an installed app answers on: its main web port, and other web UIs
+// (the *arr stack's apps) by their option's label.
+function appLinks(a, n, ports) {
   const host = portHost(n);
-  const port = a.webFixed || (a.webPort && r.ports?.[(a.options || []).filter((o) => o.kind === 'port').findIndex((o) => o.id === a.webPort)]?.port);
-  const url = host && port ? `${a.webScheme || 'http'}://${host}:${port}` : null;
-  const body = h('div.stack',
+  if (!host) return [];
+  const scheme = a.webScheme || 'http';
+  if (a.webFixed) return [[a.name, `${scheme}://${host}:${a.webFixed}`]];
+  const byId = Object.fromEntries((a.options || []).map((o) => [o.id, o]));
+  return (ports || []).filter((p) => p.option && (p.option === a.webPort || byId[p.option]?.link))
+    .map((p) => [p.option === a.webPort && !byId[p.option]?.link ? a.name : byId[p.option].label.replace(/ port$/i, ''),
+      `${scheme}://${host}:${p.port}`]);
+}
+
+const STEPS = [['saved', 'Saved'], ['pulling', 'Downloading'], ['starting', 'Starting'], ['checking', 'Checking']];
+
+// Follows an install from the first download to its containers settling, in one dialog
+// with its log, so nothing closes underneath. Closing it doesn't stop anything: the
+// app's row on the Apps page keeps showing what happens.
+function installProgress(a, n, nodeApi, r) {
+  const name = r.job?.stack;
+  const steps = h('ol.stepper');
+  const status = h('div.stack', { style: { gap: '8px' } });
+  const pre = h('pre.output.install-log');
+  const details = h('details', h('summary.muted', 'Details'), pre);
+  let closeBtn = null;
+  let open = true, t;
+  const links = appLinks(a, n, r.ports);
+  const linkRow = () => links.length ? h('div.install-links', links.map(([label, url]) =>
+    h('a.btn.small', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 14), `Open ${label}`))) : null;
+  const notes = () => r.notes ? h('div.notice', { style: { whiteSpace: 'pre-wrap' } }, h('strong', 'Next steps'), '\n', r.notes) : null;
+
+  function draw(job, text) {
+    const phase = job ? job.phase : 'failed';
+    const finished = !!job?.finishedAt || !job;
+    const at = phase === 'done' ? STEPS.length : Math.max(1, STEPS.findIndex(([k]) => k === phase));
+    const failed = phase === 'failed';
+    clear(steps, STEPS.map(([, label], i) => {
+      let cls = i < at || (phase === 'done') ? 'done' : i === at ? 'active' : '';
+      if (failed && i === at) cls = 'failed';
+      return h('li', { class: cls }, h('span.dot-step'), h('span', label));
+    }));
+    const p = job?.pull;
+    const items = [];
+    if (phase === 'pulling' && p) {
+      const pct = p.total > 0 ? p.done / p.total * 100 : 0;
+      items.push(h('div.row', h('span', p.image ? `Downloading ${p.image}` : 'Downloading images…'), h('span.spacer'),
+        h('span.faint', `${Math.min(p.imagesDone + 1, p.images)} of ${p.images} image${p.images === 1 ? '' : 's'}`)));
+      items.push(progressBar(pct, 'Downloaded'));
+      items.push(h('div.faint', { style: { fontSize: '12.5px' } }, p.total ? `${bytes(p.done)} of ${bytes(p.total)}` : 'Starting the download…',
+        p.layers ? ` · ${p.layersDone} of ${p.layers} layers` : ''));
+    } else if (!finished) {
+      items.push(h('div.row', h('span.spinner.small', { 'aria-hidden': 'true' }), h('span', stackJobLine(job))));
+      if (job.lastLine) items.push(h('div.faint.mono', { style: { fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, job.lastLine));
+    } else if (failed) {
+      items.push(h('div.notice.crit', job ? `${a.name} couldn't start: ${job.error}` : `Saved, but ${a.name} couldn't start: ${r.startError}`));
+      details.open = true;
+    } else if (job.warning) {
+      items.push(h('div.notice.warn', `${a.name} started, but ${job.warning}. The details below say more.`));
+      items.push(linkRow(), notes());
+    } else {
+      items.push(h('div.notice', { style: { background: 'color-mix(in srgb, var(--good) 14%, transparent)' } }, `${a.name} is running on ${n.name}.`));
+      items.push(linkRow(), notes());
+    }
+    clear(status, items);
+    if (text != null) {
+      const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+      pre.textContent = text || 'Nothing yet.';
+      if (atEnd) pre.scrollTop = pre.scrollHeight;
+    }
+    if (closeBtn) {
+      closeBtn.textContent = finished ? 'Done' : 'Hide';
+      closeBtn.title = finished ? '' : 'It keeps installing in the background';
+    }
+  }
+
+  async function tick() {
+    if (!open) return;
+    try {
+      const l = await nodeApi.get(`/docker/stacks/${encodeURIComponent(name)}/log`);
+      if (!open) return;
+      draw(l.job, l.text);
+      if (l.job?.finishedAt) return;
+    } catch { /* a blip: try again */ }
+    t = setTimeout(tick, 1000);
+  }
+
+  const body = h('div.stack.install-progress', { 'data-wide': '1' },
     h('div.catalog-dialog-head',
       h('img.catalog-icon.big', { src: `appicons/${a.icon}`, alt: '', width: 56, height: 56 }),
-      h('div',
-        r.startError
-          ? h('div.notice.warn', `Saved, but it couldn't start: ${r.startError}`)
-          : h('p', { style: { margin: 0 } }, `${stackJobLine(r.job)} The first start downloads the images, which can take a few minutes.`),
-        url ? h('p', { style: { margin: '6px 0 0' } }, 'Then open it at ', h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, url)) : null)),
-    r.notes ? h('div.notice', { style: { whiteSpace: 'pre-wrap' } }, h('strong', 'Next steps'), '\n', r.notes) : null);
-  const actions = [];
-  if (name) actions.push({ label: 'Show log', onclick: () => { showStackLog(nodeApi, name); } });
-  if (url) actions.push({ label: `Open ${a.name}`, onclick: () => { window.open(url, '_blank', 'noopener'); return false; } });
-  actions.push({ label: 'Done', value: true, class: 'primary' });
-  modal(`${a.name} installed on ${n.name}`, body, actions);
+      h('div.stack', { style: { flex: 1, gap: '10px' } }, steps, status)),
+    details);
+  const shown = modal(`Installing ${a.name} on ${n.name}`, body, [{ label: 'Hide', value: true, class: 'primary' }]);
+  closeBtn = body.closest('.modal')?.querySelector('.actions .btn') || null;
+  shown.then(() => { open = false; clearTimeout(t); });
+  if (r.startError || !name) draw(null, null); else { draw(r.job, null); tick(); }
 }

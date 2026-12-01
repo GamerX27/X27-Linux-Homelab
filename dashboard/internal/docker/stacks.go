@@ -222,17 +222,26 @@ func SaveStack(o Owner, name, compose, env string, create bool) (string, error) 
 		}
 	}
 
-	// Validate from temp files, resolving relative paths against the real folder.
+	// Validate in a temporary project folder holding the new compose.yml and .env, so files
+	// the compose file reads (env_file: .env) are the ones being saved, also for a new stack
+	// whose folder doesn't exist yet. The rest of an existing folder is linked in.
 	tmp, err := os.MkdirTemp("", "dashboard-stack-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	tc := filepath.Join(tmp, "compose.yml")
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if n := e.Name(); n != filepath.Base(file) && n != ".env" {
+				os.Symlink(filepath.Join(dir, n), filepath.Join(tmp, n))
+			}
+		}
+	}
+	tc := filepath.Join(tmp, filepath.Base(file))
 	if err := os.WriteFile(tc, []byte(compose), 0o600); err != nil {
 		return "", err
 	}
-	args := []string{"compose", "-p", name, "--project-directory", dir, "-f", tc}
+	args := []string{"compose", "-p", name, "--project-directory", tmp, "-f", tc}
 	if env != "" {
 		te := filepath.Join(tmp, ".env")
 		if err := os.WriteFile(te, []byte(env), 0o600); err != nil {
@@ -241,7 +250,8 @@ func SaveStack(o Owner, name, compose, env string, create bool) (string, error) 
 		args = append(args, "--env-file", te)
 	}
 	if out, err := run.Cmd(30*time.Second, "docker", append(args, "config", "-q")...); err != nil {
-		return out, fmt.Errorf("the compose file isn't valid:\n%s", strings.ReplaceAll(err.Error(), tc, filepath.Base(file)))
+		msg := strings.ReplaceAll(err.Error(), tc, filepath.Base(file))
+		return out, fmt.Errorf("the compose file isn't valid:\n%s", strings.ReplaceAll(msg, tmp, dir))
 	}
 
 	if err := ensureDir(o, o.Root()); err != nil {
@@ -394,6 +404,8 @@ func stackSteps(action string) ([][]string, error) {
 	switch action {
 	case "start":
 		return [][]string{{"up", "-d"}}, nil
+	case "install": // a catalog app's first start: see StackJobs.install
+		return [][]string{{"pull"}, {"up", "-d"}}, nil
 	case "stop":
 		return [][]string{{"stop"}}, nil
 	case "resume": // start the stopped containers as they are, without recreating them
@@ -417,7 +429,7 @@ func stackSteps(action string) ([][]string, error) {
 // actionNeedsFiles: projects from files that aren't on this host can only be
 // stopped/restarted/removed.
 func actionNeedsFiles(action string) bool {
-	return action == "start" || action == "recreate" || action == "apply" || action == "resume"
+	return action == "start" || action == "install" || action == "recreate" || action == "apply" || action == "resume"
 }
 
 // StackAction runs start/stop/resume/restart/recreate/remove on a stack and waits for it.

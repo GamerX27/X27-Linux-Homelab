@@ -1,0 +1,113 @@
+services:
+  # Makes the TRaSH folder layout in the data folder before the apps start, owned by you.
+  init:
+    image: busybox:latest
+    container_name: [[.Name]]_init
+    restart: "no"
+    command: sh -c "mkdir -p /data/torrents/tv /data/torrents/movies /data/media/tv /data/media/movies && chown [[.UID]]:[[.GID]] /data /data/torrents /data/torrents/tv /data/torrents/movies /data/media /data/media/tv /data/media/movies || true"
+    volumes:
+      - "[[.Opt.data]]:/data"
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: [[.Name]]_qbittorrent
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+      - WEBUI_PORT=[[.Opt.qbit]]
+      - TORRENTING_PORT=[[.Opt.torrent]]
+    ports:
+      - "[[.Opt.qbit]]:[[.Opt.qbit]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
+    volumes:
+      - ./qbittorrent:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: [[.Name]]_prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.prowlarr]]:9696"
+    volumes:
+      - ./prowlarr:/config
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: [[.Name]]_flaresolverr
+    restart: unless-stopped
+    environment:
+      - TZ=[[.TZ]]
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: [[.Name]]_sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.sonarr]]:8989"
+    volumes:
+      - ./sonarr:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: [[.Name]]_radarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.radarr]]:7878"
+    volumes:
+      - ./radarr:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: [[.Name]]_bazarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.bazarr]]:6767"
+    volumes:
+      - ./bazarr:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    container_name: [[.Name]]_seerr
+    init: true
+    restart: unless-stopped
+    environment:
+      - TZ=[[.TZ]]
+    ports:
+      - "[[.Opt.seerr]]:5055"
+    volumes:
+      - ./seerr:/app/config
