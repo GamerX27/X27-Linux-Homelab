@@ -49,7 +49,8 @@ const MOVED = [['#/apps', '#/docker'], ['#/cluster', '#/settings/cluster'],
   ['#/integrations', '#/settings/integrations'], ['#/activity', '#/settings/changes']];
 
 const root = document.getElementById('root');
-const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null };
+const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null,
+  hold: { login: false, nodes: false } };
 
 // Theme: auto (OS), light or dark. Kept per browser; storage may be unavailable.
 function applyTheme(t) {
@@ -59,7 +60,18 @@ function applyTheme(t) {
 function savedTheme() { try { return localStorage.getItem('theme') || 'auto'; } catch { return 'auto'; } }
 applyTheme(savedTheme());
 
-api.setUnauthorizedHandler(() => { if (state.me) { state.me = null; showLogin(); } });
+// The update page asks the app to sit out the main node's reboot: a member holding the
+// virtual IP answers without knowing the session (login) or the update (node list), and
+// neither may take the page over until the main node is back.
+function setHold(login, nodes) {
+  state.hold.login = !!login;
+  state.hold.nodes = !!nodes;
+}
+
+api.setUnauthorizedHandler(() => {
+  if (state.hold.login) return; // the update page is waiting out the main node's reboot
+  if (state.me) { state.me = null; showLogin(); }
+});
 
 async function boot() {
   try {
@@ -204,6 +216,9 @@ function nodeStatus(n) {
 }
 
 async function refreshNodes() {
+  // While the update page waits for the main node, a stand-in would answer with its own
+  // nodes: keep the real list until the main node is back.
+  if (state.hold.nodes) return;
   try {
     const [nodes, r] = await Promise.all([api.get('/api/nodes'), api.get('/api/rollout')]);
     state.nodes = nodes;
@@ -325,6 +340,7 @@ function parseRoute() {
 function stopView() {
   if (state.cleanup) { try { state.cleanup(); } catch {} }
   state.cleanup = null;
+  setHold(false, false);
 }
 
 function menuButton() {
@@ -350,7 +366,7 @@ function route() {
   const r = parseRoute();
   const main = shell.main;
   if (r.update) {
-    state.cleanup = renderRollout(main, { menuButton, refreshNodes });
+    state.cleanup = renderRollout(main, { menuButton, refreshNodes, hold: setHold });
     return;
   }
   if (r.updatesHub) {

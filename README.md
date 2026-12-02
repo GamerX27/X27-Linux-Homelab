@@ -496,7 +496,11 @@ page:
 3. If a node fails, the update stops there. You choose **Reboot the rest** or **Leave them for
    later**.
 
-The update keeps going if you close the page, and survives the main node's own reboot.
+The update keeps going if you close the page, and survives the main node's own reboot. When
+the main node reboots, a [cluster member](#cluster) holding the virtual IP answers the
+dashboard's address with its own empty update and no session; the update page keeps the real
+update on screen, says who holds the address, and carries on by itself when the main node is
+back. Reloading or leaving the page in that window lands on the login page until then.
 
 ### Commands
 
