@@ -419,10 +419,17 @@ func serve(args []string) {
 			return &c, nil
 		}
 	}
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// The port answers from here: the health check's restart grace (dashboard-notify marks
+	// the restart, dashboard-check passes while the marker is fresh) is over.
+	os.Remove(vip.StartingPath)
 	log.Printf("dashboard %s (%s) listening on %s, certificate %s", version, cfg.Mode, srv.Addr, tlsutil.Fingerprint(c))
 	if *dev && cfg.Mode == config.ModeMain {
 		log.Printf("dev mode: http://%s", srv.Addr)
-		log.Fatal(srv.ListenAndServe())
+		log.Fatal(srv.Serve(ln))
 	}
-	log.Fatal(srv.ListenAndServeTLS("", ""))
+	log.Fatal(srv.ServeTLS(ln, "", ""))
 }

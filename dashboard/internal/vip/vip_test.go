@@ -17,6 +17,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"interface enp1s0", "virtual_router_id 42", "priority 150", "preempt_delay 30",
+		"fall 5",
 		"unicast_src_ip 192.168.1.10", "        192.168.1.11\n        192.168.1.12\n    }", "auth_pass abcd1234",
 		"192.168.1.50/24 dev enp1s0", "dashboard-check 9090", `notify_master "/usr/libexec/keepalived/dashboard-notify main master"`,
 		`notify_fault "/usr/libexec/keepalived/dashboard-notify main fault"`} {

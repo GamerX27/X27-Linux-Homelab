@@ -39,6 +39,14 @@ const (
 	// ReleasePath makes this node give the address up on purpose (dashboard-check fails
 	// while it exists), for a controlled switchover to another member.
 	ReleasePath = "/run/dashboard/vip-release"
+
+	// StartingPath is written by dashboard-notify before it restarts the dashboard (the
+	// address moved): the health check passes while it exists, so the restart the address
+	// move causes can't make keepalived drop the address again — that flap restarted the
+	// dashboard on every member over and over. The dashboard removes it once its port
+	// answers; dashboard-check stops trusting a marker older than two minutes, so a
+	// dashboard that never comes up still loses the address.
+	StartingPath = "/run/dashboard/vip-starting"
 )
 
 // Config is this node's half; every member keeps its own.
@@ -236,11 +244,14 @@ global_defs {
 }
 
 # The dashboard answers on its port: if it stops (or /run/dashboard/vip-release exists),
-# this node lets the address go.
+# this node lets the address go. While it restarts after the address moved (dashboard-notify
+# marks that), the check passes until the port answers again: every move restarts the
+# dashboard, and without the grace the restart itself made keepalived drop the address,
+# which moved it again, which restarted the dashboard, forever.
 vrrp_script dashboard {
     script "/usr/libexec/keepalived/dashboard-check {{.Port}}"
     interval 2
-    fall 3
+    fall 5
     rise 2
 }
 

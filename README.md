@@ -287,6 +287,11 @@ seconds (VRRP through keepalived, unicast between the members).
   dashboard with the main node's certificate and the paired nodes, API tokens and cluster
   settings the main node last copied to it (every minute, to every member). Changes made there
   aren't kept. Logins are checked on that node, so your user needs an account there too.
+  Taking the address, giving it up or failing restarts that member's dashboard (to stand in,
+  or to stop); the health check passes while it comes back up, so the address can't flap
+  between members — each move restarts a dashboard, which is what the check would otherwise
+  see as an outage. A dashboard that never comes back still loses the address after two
+  minutes.
 - **Move back to the first member by itself** (failback) is off by default once there are HA
   apps: moving back on its own would restart a replicated app on an out-of-date copy. Use
   **Move virtual IP here** on a member instead: the HA apps stop where they run, replicated
