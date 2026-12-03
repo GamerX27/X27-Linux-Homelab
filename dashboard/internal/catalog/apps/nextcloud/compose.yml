@@ -1,0 +1,69 @@
+services:
+  db:
+    image: docker.io/library/postgres:17
+    container_name: [[.Name]]_db
+    restart: unless-stopped
+    volumes:
+      - ./db:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+
+  redis:
+    image: docker.io/library/redis:7
+    container_name: [[.Name]]_redis
+    restart: unless-stopped
+    volumes:
+      - ./redisdata:/data
+
+  # Nextcloud runs as www-data (uid 33); the folders are made owned by you.
+  init:
+    image: docker.io/library/busybox:latest
+    container_name: [[.Name]]_init
+    restart: "no"
+    command: sh -c "chown 33:33 /var/www/html /data || true"
+    volumes:
+      - ./html:/var/www/html
+      - "[[.Opt.data]]:/data"
+
+  app:
+    image: docker.io/library/nextcloud:stable
+    container_name: [[.Name]]
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      db:
+        condition: service_started
+      redis:
+        condition: service_started
+    ports:
+      - "[[.Opt.port]]:80"
+    volumes:
+      - ./html:/var/www/html
+      - "[[.Opt.data]]:/var/www/html/data"
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      NEXTCLOUD_TRUSTED_DOMAINS: [[.Opt.domain]]
+      PHP_UPLOAD_LIMIT: 10G
+      TZ: [[.TZ]]
+
+  # Background jobs, sharing the app's volumes.
+  cron:
+    image: docker.io/library/nextcloud:stable
+    container_name: [[.Name]]_cron
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    entrypoint: /cron.sh
+    volumes:
+      - ./html:/var/www/html
+      - "[[.Opt.data]]:/var/www/html/data"
