@@ -85,6 +85,8 @@ export function osState(n) {
   const s = n.summary;
   if (n.absent && n.up) return ['warn', 'Up, not managed here', 'Up, not managed here'];
   if (!n.online) return ['crit', 'Offline', 'Offline'];
+  // It answered late and this is its last summary that did arrive on time.
+  if (n.stale) return ['warn', 'Online · slow to answer', 'Slow to answer'];
   if (!s) return ['idle', 'Online', '—']; // it answered, but hasn't said what it runs yet
   if (s.updating) return ['warn', 'Updating OS…', 'Updating…'];
   if (s.channelSwitch) return ['warn', `Downloading ${switchProgress(s.channelSwitch).name}…`, `Downloading ${switchProgress(s.channelSwitch).name}…`];

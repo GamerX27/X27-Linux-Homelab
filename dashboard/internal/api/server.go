@@ -55,6 +55,74 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// summaryCache is the main node's memory of each node's last good summary, so a node
+// that is slow to answer — rpm-ostree blocked on a transaction, a busy dockerd — doesn't
+// flap offline on a blip: one retry, and the last answer keeps it online (marked stale)
+// for a short grace period before it really is shown as offline.
+type summaryCache struct {
+	timeout time.Duration // per attempt
+	grace   time.Duration // how long the last good summary keeps a node online
+
+	mu   sync.Mutex
+	last map[string]summaryLastGood
+}
+
+type summaryLastGood struct {
+	s  Summary
+	at time.Time
+}
+
+func newSummaryCache() *summaryCache {
+	return &summaryCache{timeout: 10 * time.Second, grace: 45 * time.Second, last: map[string]summaryLastGood{}}
+}
+
+// transient is a network-level hiccup worth one retry: a timeout or a connection error.
+// An HTTP answer (401, a bad certificate) is the node speaking; it fails at once.
+func transient(err error) bool {
+	if err == nil {
+		return false
+	}
+	for _, s := range []string{"context deadline exceeded", "Client.Timeout", "connection refused",
+		"connection reset", "no route to host", "broken pipe", "EOF", "dial tcp"} {
+		if strings.Contains(err.Error(), s) {
+			return true
+		}
+	}
+	return false
+}
+
+// summaryErr puts a friendlier wording on Go's timeout text; anything else (cert
+// mismatch, 401) surfaces as it is. The raw error stays in detail.
+func summaryErr(name string, err error) (msg, detail string) {
+	msg = err.Error()
+	if transient(err) && (strings.Contains(msg, "context deadline exceeded") || strings.Contains(msg, "Client.Timeout")) {
+		return fmt.Sprintf("%s didn't answer in time (it may be busy updating). Retrying.", name), msg
+	}
+	return msg, ""
+}
+
+// fetch gets a node's summary: one retry on a timeout or connection error, and the
+// last good one (stale) while the node still answers within the grace period.
+func (c *summaryCache) fetch(store *nodes.Store, n nodes.Node) (s Summary, stale bool, err error) {
+	err = store.GetJSON(n, "/summary", c.timeout, &s)
+	if err != nil && transient(err) {
+		err = store.GetJSON(n, "/summary", c.timeout, &s)
+	}
+	if err == nil {
+		c.mu.Lock()
+		c.last[n.ID] = summaryLastGood{s: s, at: time.Now()}
+		c.mu.Unlock()
+		return s, false, nil
+	}
+	c.mu.Lock()
+	lg, ok := c.last[n.ID]
+	c.mu.Unlock()
+	if ok && time.Since(lg.at) < c.grace {
+		return lg.s, true, nil
+	}
+	return Summary{}, false, err
+}
+
 // NewMain serves the UI, login, the node list, and every node's API under /api/n/{id}/.
 func NewMain(o Options) (http.Handler, error) {
 	store, err := nodes.Open()
@@ -117,18 +185,24 @@ func NewMain(o Options) (http.Handler, error) {
 
 	api := http.NewServeMux()
 	var cl *clusterMain // set below; pairing a node kicks it
+	// Each node's last good summary: a node that is slow to answer (busy updating, a
+	// stalled dockerd) stays online for a short while instead of flapping offline.
+	summaries := newSummaryCache()
 	api.HandleFunc("GET /api/nodes", func(w http.ResponseWriter, r *http.Request) {
 		type entry struct {
 			nodes.Public
 			Local   bool     `json:"local"`
 			Online  bool     `json:"online"`
 			Error   string   `json:"error,omitempty"`
+			Detail  string   `json:"detail,omitempty"` // the raw error behind a friendlier Error
 			Summary *Summary `json:"summary,omitempty"`
 			// A member standing in: StandIn on this node; Absent on the main node it stands
 			// in for, which it can't manage (Up: it answers anyway).
 			StandIn bool `json:"standIn,omitempty"`
 			Absent  bool `json:"absent,omitempty"`
 			Up      bool `json:"up,omitempty"`
+			// Answered late; the summary is the last one that did answer.
+			Stale bool `json:"stale,omitempty"`
 		}
 		host, _ := os.Hostname()
 		ls := local.summary()
@@ -152,11 +226,10 @@ func NewMain(o Options) (http.Handler, error) {
 			go func() {
 				defer wg.Done()
 				e := entry{Public: n.Public()}
-				var s Summary
-				if err := store.GetJSON(n, "/summary", 6*time.Second, &s); err != nil {
-					e.Error = err.Error()
+				if s, stale, err := summaries.fetch(store, n); err != nil {
+					e.Error, e.Detail = summaryErr(n.Name, err)
 				} else {
-					e.Online, e.Summary = true, &s
+					e.Online, e.Summary, e.Stale = true, &s, stale
 				}
 				rest[i] = e
 			}()
