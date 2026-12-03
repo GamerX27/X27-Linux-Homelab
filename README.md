@@ -390,7 +390,7 @@ An app is a folder in `~/docker/<name>/` with a `compose.yml`, the same folders
 places.
 
 - **Install app:** pick one of the built-in apps (Jellyfin, Immich, Home Assistant, Paperless-ngx,
-  Vaultwarden, the *arr apps and more) from a grid with icons and descriptions, choose the node,
+  Vaultwarden, Nextcloud, the *arr apps and more) from a grid with icons and descriptions, choose the node,
   ports and folders (network shares are suggested), and install. Nothing is fetched from an outside
   catalog: the apps live in `dashboard/internal/catalog/apps/`, one folder per app.
   - **Hardware acceleration:** the node's GPUs are detected the way

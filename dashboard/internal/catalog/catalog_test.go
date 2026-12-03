@@ -175,3 +175,104 @@ func TestArrStack(t *testing.T) {
 		t.Errorf("notes: %s", r.Notes)
 	}
 }
+
+func TestXSearch(t *testing.T) {
+	a, ok := Get("x-search")
+	if !ok {
+		t.Fatal("no x-search")
+	}
+	r, err := a.Render(Install{Name: "search", Options: map[string]string{"name": "Home Search"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, "git.xlabsx27.com/x27/x-search") || !strings.Contains(r.Compose, "SEARXNG_URL: http://searxng:8080") {
+		t.Errorf("compose:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Compose, "SITE_NAME: Home Search") {
+		t.Errorf("site name not rendered:\n%s", r.Compose)
+	}
+	// Only X-Search is published; SearXNG stays inside the stack.
+	if strings.Count(r.Compose, "ports:") != 1 {
+		t.Errorf("searxng should not publish a port:\n%s", r.Compose)
+	}
+	s := r.Files["searxng/settings.yml"]
+	if s == "" || !strings.Contains(s, "- json") || strings.Contains(s, "[[") {
+		t.Errorf("settings.yml:\n%s", s)
+	}
+	key := strings.SplitN(strings.SplitN(s, `secret_key: "`, 2)[1], `"`, 2)[0]
+	if !secretRe.MatchString(key) {
+		t.Errorf("secret key %q not generated", key)
+	}
+}
+
+func TestArchiver(t *testing.T) {
+	a, ok := Get("x-yt-dlp-archiver")
+	if !ok {
+		t.Fatal("no x-yt-dlp-archiver")
+	}
+	r, err := a.Render(Install{Name: "arch", Options: map[string]string{
+		"media": "/var/mnt/media", "jellyfinurl": "http://192.168.1.10:8096", "jellyfinkey": "k123", "maxdl": "4",
+	}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"network_mode: host", `"/var/mnt/media:/var/mnt/media"`, "http://localhost:3050/api/health"} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	for _, want := range []string{
+		"WEBUI_PORT=3050", "MAX_CONCURRENT_DOWNLOADS=4", "PUID=1000", "PGID=1000",
+		"JELLYFIN_URL=http://192.168.1.10:8096", "JELLYFIN_MEDIA_PATH=/var/mnt/media",
+		"JELLYFIN_MEDIA_MOUNT=/var/mnt/media:/var/mnt/media",
+	} {
+		if !strings.Contains(r.Env, want) {
+			t.Errorf("env lacks %q:\n%s", want, r.Env)
+		}
+	}
+	// Defaults: a relative folder mounts at a fixed path, empty Jellyfin values stay empty.
+	r, err = a.Render(Install{Name: "arch"}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, `"./media:/app/media"`) {
+		t.Errorf("relative folder:\n%s", r.Compose)
+	}
+	for _, want := range []string{"JELLYFIN_URL=\n", "JELLYFIN_API_KEY=\n", "JELLYFIN_MEDIA_PATH=/app/media", "JELLYFIN_MEDIA_MOUNT=./media:/app/media"} {
+		if !strings.Contains(r.Env, want) {
+			t.Errorf("env lacks %q:\n%s", want, r.Env)
+		}
+	}
+	// Host network, but the fixed port is still checked for busy.
+	if len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
+		t.Errorf("ports %v", r.Ports)
+	}
+}
+
+func TestNextcloud(t *testing.T) {
+	a, ok := Get("nextcloud")
+	if !ok {
+		t.Fatal("no nextcloud")
+	}
+	r, err := a.Render(Install{Name: "cloud"}, 1000, 1000, "Europe/Oslo", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := strings.SplitN(strings.SplitN(r.Env, "ADMIN_PASSWORD=", 2)[1], "\n", 2)[0]
+	db := strings.SplitN(strings.SplitN(r.Env, "DB_PASSWORD=", 2)[1], "\n", 2)[0]
+	if !secretRe.MatchString(admin) || !secretRe.MatchString(db) || admin == db {
+		t.Errorf("passwords not generated and distinct: admin %q db %q", admin, db)
+	}
+	for _, want := range []string{
+		"docker.io/library/nextcloud:stable", "POSTGRES_HOST: db", "REDIS_HOST: redis",
+		"NEXTCLOUD_ADMIN_USER: admin", "NEXTCLOUD_TRUSTED_DOMAINS: localhost", "TZ: Europe/Oslo",
+		"chown 33:33", "entrypoint: /cron.sh",
+	} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	if !strings.Contains(r.Notes, admin) {
+		t.Errorf("notes lack the admin password:\n%s", r.Notes)
+	}
+}
