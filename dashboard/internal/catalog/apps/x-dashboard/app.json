@@ -1,0 +1,19 @@
+{
+  "name": "X-Dashboard",
+  "category": "Home",
+  "description": "A self-hosted start page: app and site shortcuts on swipeable pages, a wallpaper that drives the theme, and a search bar that can use your own SearXNG.",
+  "website": "https://git.xlabsx27.com/X27/Docker-Images",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8008"
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "data"
+  ],
+  "notes": "Open it and add your shortcuts: well-known apps get matching icons automatically, and you can upload your own. Settings, shortcuts and the wallpaper stay in the app's data folder. The search bar can point at a self-hosted SearXNG — set its address in the settings, if you run one."
+}
