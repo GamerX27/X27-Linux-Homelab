@@ -51,11 +51,17 @@ type apiError struct {
 }
 
 func (c *Client) do(method, path string, q url.Values, out any) error {
+	return c.doCtx(context.Background(), method, path, q, out)
+}
+
+// doCtx is do with the caller's deadline (InfoTimeout): the client's own 60 s timeout
+// is for interactive pages, not for the node summaries.
+func (c *Client) doCtx(ctx context.Context, method, path string, q url.Values, out any) error {
 	u := "http://docker" + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req, err := http.NewRequest(method, u, nil)
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return err
 	}
@@ -326,6 +332,16 @@ type Info struct {
 func (c *Client) Info() (Info, error) {
 	var out Info
 	err := c.do("GET", "/info", nil, &out)
+	return out, err
+}
+
+// InfoTimeout is Info with a deadline of its own: a node summary must answer fast and
+// can't wait out a busy dockerd.
+func (c *Client) InfoTimeout(timeout time.Duration) (Info, error) {
+	var out Info
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	err := c.doCtx(ctx, "GET", "/info", nil, &out)
 	return out, err
 }
 

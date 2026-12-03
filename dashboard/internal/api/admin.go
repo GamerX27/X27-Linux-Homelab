@@ -16,19 +16,37 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/users"
 )
 
-// channelStatus caches `channel --json` (it runs rpm-ostree status) for the node summaries:
-// two minutes, or 10 s while a switch runs, so its progress and end show up soon.
+// channelStatus caches `channel --json` (it runs rpm-ostree status) for the node
+// summaries, which must answer fast: two minutes, or 10 s while a switch runs so its
+// progress and end show up soon. Like osStatus, a summary poll (fresh false) never
+// waits for the command; a stale cache is refreshed in the background and served
+// until that lands. An explicit look (fresh true) still runs it and waits.
 func (l *Local) channelStatus(fresh bool) channel.Status {
+	if fresh {
+		l.chMu.Lock()
+		defer l.chMu.Unlock()
+		l.chCached, l.chAt = l.chFetch(), time.Now()
+		return l.chCached
+	}
 	l.chMu.Lock()
-	defer l.chMu.Unlock()
+	st := l.chCached
 	ttl := 2 * time.Minute
-	if l.chCached.Switching {
+	if st.Switching {
 		ttl = 10 * time.Second
 	}
-	if fresh || time.Since(l.chAt) > ttl {
-		l.chCached, l.chAt = channel.Get(), time.Now()
+	if time.Since(l.chAt) > ttl && !l.chRefreshing {
+		l.chRefreshing = true
+		l.chMu.Unlock()
+		go func() {
+			s := l.chFetch()
+			l.chMu.Lock()
+			l.chCached, l.chAt, l.chRefreshing = s, time.Now(), false
+			l.chMu.Unlock()
+		}()
+	} else {
+		l.chMu.Unlock()
 	}
-	return l.chCached
+	return st
 }
 
 // restartSelf restarts dashboard.service after the reply has gone out.

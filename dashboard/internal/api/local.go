@@ -134,17 +134,25 @@ type Local struct {
 	files     files.Runner
 	fileJobs  *files.Jobs
 
-	osMu     sync.Mutex
-	osCached osupdate.Status
-	osAt     time.Time
+	osMu         sync.Mutex
+	osCached     osupdate.Status
+	osAt         time.Time
+	osRefreshing bool
+	osFetch      func() osupdate.Status // rpm-ostree status; tests swap it for a slow one
 
 	auMu     sync.Mutex
 	auCached features.Autoupdate
 	auAt     time.Time
 
-	chMu     sync.Mutex
-	chCached channel.Status
-	chAt     time.Time
+	chMu         sync.Mutex
+	chCached     channel.Status
+	chAt         time.Time
+	chRefreshing bool
+	chFetch      func() channel.Status // the channel command; tests swap it
+
+	dMu   sync.Mutex
+	dInfo docker.Info // the last docker counts that answered, for summaries while dockerd is busy
+	dHave bool
 }
 
 func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
@@ -173,6 +181,11 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 			l.updater.Check() // clear its "update available" badge
 		}
 	}
+	// The slow commands behind the summaries run in their own time; the first poll of
+	// this node then already has them cached instead of blocking on them.
+	l.osFetch, l.chFetch = l.checker.Status, channel.Get
+	go l.osStatus(false)
+	go l.channelStatus(false)
 	l.backups.Server = backup.ServerHooks{Dev: dev, Changed: l.dropAutoupdate}
 	if !dev {
 		// An import that changed the port: after the UI saw the job end.
@@ -193,14 +206,33 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 	return l
 }
 
-// osStatus caches rpm-ostree status briefly: the main node polls every node's summary.
+// osStatus caches rpm-ostree status: the main node polls every node's summary, and
+// rpm-ostree can block for many seconds on its daemon or a running transaction. A
+// summary poll (fresh false) never waits for it: it gets the cached status and, when
+// that's stale, starts one background refresh whose result the next poll sees. An
+// explicit look (fresh true, the OS page) still runs the command and waits.
 func (l *Local) osStatus(fresh bool) osupdate.Status {
-	l.osMu.Lock()
-	defer l.osMu.Unlock()
-	if fresh || time.Since(l.osAt) > 30*time.Second {
-		l.osCached, l.osAt = l.checker.Status(), time.Now()
+	if fresh {
+		l.osMu.Lock()
+		defer l.osMu.Unlock()
+		l.osCached, l.osAt = l.osFetch(), time.Now()
+		return l.osCached
 	}
-	return l.osCached
+	l.osMu.Lock()
+	st := l.osCached
+	if time.Since(l.osAt) > 30*time.Second && !l.osRefreshing {
+		l.osRefreshing = true
+		l.osMu.Unlock()
+		go func() {
+			s := l.osFetch()
+			l.osMu.Lock()
+			l.osCached, l.osAt, l.osRefreshing = s, time.Now(), false
+			l.osMu.Unlock()
+		}()
+	} else {
+		l.osMu.Unlock()
+	}
+	return st
 }
 
 // osAction starts an update step and drops the cached status, so the next summary shows it.
@@ -291,8 +323,19 @@ func (l *Local) summary() Summary {
 		}
 	}
 	s.ContainersUpdating = ct.Job != nil && ct.Job.Running()
-	if info, err := l.docker.Info(); err == nil {
+	// A busy dockerd can stall this for a long while, and a summary must answer fast:
+	// a short deadline, and the last counts that did answer when it doesn't.
+	if info, err := l.docker.InfoTimeout(2 * time.Second); err == nil {
 		s.Running, s.Containers = info.ContainersRunning, info.Containers
+		l.dMu.Lock()
+		l.dInfo, l.dHave = info, true
+		l.dMu.Unlock()
+	} else {
+		l.dMu.Lock()
+		if l.dHave {
+			s.Running, s.Containers = l.dInfo.ContainersRunning, l.dInfo.Containers
+		}
+		l.dMu.Unlock()
 	}
 	return s
 }
