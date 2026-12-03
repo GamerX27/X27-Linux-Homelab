@@ -1,0 +1,31 @@
+{
+  "name": "X-Search",
+  "category": "Search",
+  "description": "A clean, Google-style search page on top of your own SearXNG, bundled with one. Searches, suggestions and favicons are fetched server-side, so SearXNG is never exposed to the browser.",
+  "website": "https://git.xlabsx27.com/X27/Docker-Images",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8444"
+    },
+    {
+      "id": "name",
+      "label": "Site name",
+      "kind": "text",
+      "default": "X-Search",
+      "advanced": true,
+      "help": "Shown in the logo and the tab title."
+    },
+    {
+      "id": "searxkey",
+      "label": "SearXNG secret key",
+      "kind": "secret",
+      "advanced": true,
+      "help": "Leave empty to generate one."
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open X-Search on port [[.Opt.port]] and search away. Add it as your browser's search engine: OpenSearch is built in, so the browser can discover it on the page.\nSearXNG stays inside the stack, unreachable from outside. To change engines or tabs, edit searxng/settings.yml in the app's folder and restart the stack; X-Search follows SearXNG's tabs, languages and autocomplete (refreshed every 5 minutes)."
+}
