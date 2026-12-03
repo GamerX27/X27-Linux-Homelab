@@ -101,12 +101,20 @@ func summaryErr(name string, err error) (msg, detail string) {
 	return msg, ""
 }
 
-// fetch gets a node's summary: one retry on a timeout or connection error, and the
-// last good one (stale) while the node still answers within the grace period.
+// fetch gets a node's summary: a retry on a timeout or connection error, and the
+// last good one (stale) while the node still answers within the grace period. The
+// retry shares an overall budget with the first attempt, so a node that is down and
+// dropping packets can't hold up the node list for twice the timeout.
 func (c *summaryCache) fetch(store *nodes.Store, n nodes.Node) (s Summary, stale bool, err error) {
+	start := time.Now()
 	err = store.GetJSON(n, "/summary", c.timeout, &s)
 	if err != nil && transient(err) {
-		err = store.GetJSON(n, "/summary", c.timeout, &s)
+		if left := c.timeout + 2*time.Second - time.Since(start); left > time.Second {
+			if left > c.timeout {
+				left = c.timeout
+			}
+			err = store.GetJSON(n, "/summary", left, &s)
+		}
 	}
 	if err == nil {
 		c.mu.Lock()

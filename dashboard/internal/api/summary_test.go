@@ -95,8 +95,18 @@ func TestSummaryCache(t *testing.T) {
 	}
 
 	// Past the grace period: it's really offline, with a friendly timeout message.
+	// Both attempts time out quickly: the stub sleeps far longer than the budget, so
+	// the fetch must come back well within it.
 	time.Sleep(500 * time.Millisecond)
+	before := stub.calls.Load()
+	start := time.Now()
 	_, stale, err = c.fetch(store, n)
+	if d := time.Since(start); d > c.timeout+2*time.Second {
+		t.Fatalf("a down node held up the fetch for %v", d)
+	}
+	if stub.calls.Load() > before+2 {
+		t.Fatalf("more than the two budgeted attempts: %d calls", stub.calls.Load()-before)
+	}
 	if err == nil || stale {
 		t.Fatalf("past the grace period it should be offline, got stale=%v err=%v", stale, err)
 	}
@@ -107,16 +117,16 @@ func TestSummaryCache(t *testing.T) {
 
 	// A 401 is the node speaking: no retry, and the error surfaces as it is.
 	stub.set("unauth")
-	before := stub.calls.Load()
-	start := time.Now()
+	calls401 := stub.calls.Load()
+	start401 := time.Now()
 	_, stale, err = c.fetch(store, n)
 	if err == nil || stale || err.Error() != "unauthorized" {
 		t.Fatalf("401: %v stale=%v", err, stale)
 	}
-	if stub.calls.Load() != before+1 {
-		t.Fatalf("401 was retried: %d calls", stub.calls.Load()-before)
+	if stub.calls.Load() != calls401+1 {
+		t.Fatalf("401 was retried: %d calls", stub.calls.Load()-calls401)
 	}
-	if d := time.Since(start); d > c.timeout {
+	if d := time.Since(start401); d > c.timeout {
 		t.Fatalf("401 took %v", d)
 	}
 	if _, detail := summaryErr(n.Name, errors.New("certificate is valid for x, not y")); detail != "" {

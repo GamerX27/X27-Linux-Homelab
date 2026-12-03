@@ -20,13 +20,15 @@ import (
 // summaries, which must answer fast: two minutes, or 10 s while a switch runs so its
 // progress and end show up soon. Like osStatus, a summary poll (fresh false) never
 // waits for the command; a stale cache is refreshed in the background and served
-// until that lands. An explicit look (fresh true) still runs it and waits.
+// until that lands. An explicit look (fresh true) runs it and waits — outside the
+// lock, so it can't hold up the summary polls reading the cache.
 func (l *Local) channelStatus(fresh bool) channel.Status {
 	if fresh {
+		s := l.chFetch()
 		l.chMu.Lock()
-		defer l.chMu.Unlock()
-		l.chCached, l.chAt = l.chFetch(), time.Now()
-		return l.chCached
+		l.chCached, l.chAt = s, time.Now()
+		l.chMu.Unlock()
+		return s
 	}
 	l.chMu.Lock()
 	st := l.chCached

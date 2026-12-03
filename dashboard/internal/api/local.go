@@ -210,13 +210,16 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 // rpm-ostree can block for many seconds on its daemon or a running transaction. A
 // summary poll (fresh false) never waits for it: it gets the cached status and, when
 // that's stale, starts one background refresh whose result the next poll sees. An
-// explicit look (fresh true, the OS page) still runs the command and waits.
+// explicit look (fresh true, the OS page) runs the command and waits for its answer —
+// but outside the lock, so a blocked command there can't hold up the summary polls
+// reading the cache either.
 func (l *Local) osStatus(fresh bool) osupdate.Status {
 	if fresh {
+		s := l.osFetch()
 		l.osMu.Lock()
-		defer l.osMu.Unlock()
-		l.osCached, l.osAt = l.osFetch(), time.Now()
-		return l.osCached
+		l.osCached, l.osAt = s, time.Now()
+		l.osMu.Unlock()
+		return s
 	}
 	l.osMu.Lock()
 	st := l.osCached

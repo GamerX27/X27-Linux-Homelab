@@ -103,6 +103,48 @@ func TestSummaryFastWhileSlowCommandsRun(t *testing.T) {
 	}
 }
 
+// A fresh look (the OS page, GET /os) runs the command and waits for it. That must not
+// hold the cache's mutex while it does: with rpm-ostree blocked, summary polls would
+// queue behind it and time out, flapping the node offline from the main node.
+func TestSummaryFastWhileFreshLookRuns(t *testing.T) {
+	l := NewLocal("test", true, nil)
+	waitFresh(t, l)
+	release := make(chan struct{})
+	l.osFetch = func() osupdate.Status {
+		<-release
+		return osupdate.Status{BootID: "b", Booted: &osupdate.Deployment{Version: "42.0"}}
+	}
+	l.osMu.Lock()
+	l.osAt = time.Time{}
+	l.osMu.Unlock()
+
+	freshDone := make(chan struct{})
+	go func() {
+		defer close(freshDone)
+		l.osStatus(true)
+	}()
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		l.summary()
+	}
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("summary polls waited %v on a fresh osStatus in flight", d)
+	}
+	select {
+	case <-freshDone:
+		t.Fatal("the fresh look finished before its fetch was released")
+	default:
+	}
+	close(release)
+	<-freshDone
+	l.osMu.Lock()
+	at := l.osAt
+	l.osMu.Unlock()
+	if at.IsZero() {
+		t.Fatal("the fresh look didn't store its result")
+	}
+}
+
 // fakeDocker serves /info on a unix socket and answers the given counts.
 func fakeDocker(t *testing.T, running, containers int) string {
 	t.Helper()
