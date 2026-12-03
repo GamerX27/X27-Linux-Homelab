@@ -1,0 +1,40 @@
+services:
+  archiver:
+    image: git.xlabsx27.com/x27/x-yt-dlp-archiver:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    init: true
+    env_file: .env
+
+    # Host networking so YouTube sees the node's own IP; its bot detection
+    # blocks container IPs. The web UI is on port 3050.
+    network_mode: host
+
+    volumes:
+      - downloads_tmp:/app/tmp_downloads
+      - monitors_data:/app/monitors_data
+[[- if eq (slice .Opt.media 0 2) "./" ]]
+      # Relative folder: mounted at a fixed path inside. Jellyfin integration
+      # needs an absolute path (see the option's help text).
+      - "[[.Opt.media]]:/app/media"
+[[- else ]]
+      # Same path inside as out, so Jellyfin's own paths line up.
+      - "[[.Opt.media]]:[[.Opt.media]]"
+[[- end]]
+
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:3050/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+volumes:
+  downloads_tmp:
+  monitors_data:

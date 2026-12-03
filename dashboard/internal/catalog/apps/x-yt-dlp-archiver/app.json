@@ -1,0 +1,44 @@
+{
+  "name": "X-YT-DLP Archiver",
+  "category": "Downloads",
+  "description": "Archive YouTube: search, paste links or monitor playlists, with finished files dropped straight into the folder Jellyfin reads. Uses the host network, since YouTube blocks container IPs.",
+  "website": "https://git.xlabsx27.com/X27/X-YT-DLP-Archiver",
+  "options": [
+    {
+      "id": "media",
+      "label": "Media folder",
+      "kind": "folder",
+      "default": "./media",
+      "help": "Where finished downloads land. For Jellyfin, use the host path of its library folder (e.g. /var/mnt/media); it is mounted at the same path inside, so Jellyfin sees the files at once. Any other folder works too."
+    },
+    {
+      "id": "jellyfinurl",
+      "label": "Jellyfin URL",
+      "kind": "text",
+      "default": "",
+      "help": "For example http://192.168.1.10:8096. Needed for the Monitor tab; without it, downloads save to your browser."
+    },
+    {
+      "id": "jellyfinkey",
+      "label": "Jellyfin API key",
+      "kind": "text",
+      "default": "",
+      "help": "Make one in Jellyfin under Dashboard → API keys."
+    },
+    {
+      "id": "maxdl",
+      "label": "Parallel downloads",
+      "kind": "text",
+      "default": "2",
+      "advanced": true
+    }
+  ],
+  "fixedPorts": [
+    {
+      "port": 3050,
+      "proto": "tcp"
+    }
+  ],
+  "webFixed": 3050,
+  "notes": "Open the web UI on port 3050 and search or paste links; a parallel count of [[.Opt.maxdl]] downloads run at a time. The folder you picked is mounted at [[.Opt.media]] inside, so Jellyfin picks up finished files as soon as its library refreshes.[[if .Opt.jellyfinurl]]\nJellyfin is wired up (Monitor tab: playlists become monitors whose new videos download automatically).[[else]]\nNo Jellyfin yet: downloads save to your browser instead. Add the URL and an API key (Jellyfin → Dashboard → API keys) in the app's .env to turn on the Monitor tab.[[end]]\nThere is also a browser extension in the project's repo, handy for archiving the page you're watching."
+}

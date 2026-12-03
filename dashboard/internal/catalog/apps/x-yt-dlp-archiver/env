@@ -1,0 +1,22 @@
+# The web UI always listens on 3050 (host network), so this stays fixed.
+WEBUI_PORT=3050
+MAX_CONCURRENT_DOWNLOADS=[[.Opt.maxdl]]
+
+# Host UID/GID, so downloaded files are owned by you, not root
+PUID=[[.UID]]
+PGID=[[.GID]]
+
+# Jellyfin: required for the Monitor tab. Without it, downloads save to your
+# browser.
+JELLYFIN_URL=[[.Opt.jellyfinurl]]
+JELLYFIN_API_KEY=[[.Opt.jellyfinkey]]
+
+# Media folder as <host path>:<path inside the container>. Mounted at the same
+# path inside when it's absolute, so Jellyfin's own paths work as-is.
+[[- if eq (slice .Opt.media 0 2) "./" ]]
+JELLYFIN_MEDIA_PATH=/app/media
+JELLYFIN_MEDIA_MOUNT=[[.Opt.media]]:/app/media
+[[- else ]]
+JELLYFIN_MEDIA_PATH=[[.Opt.media]]
+JELLYFIN_MEDIA_MOUNT=[[.Opt.media]]:[[.Opt.media]]
+[[- end]]
