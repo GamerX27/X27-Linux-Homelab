@@ -256,7 +256,11 @@ func (s *Sampler) sample() {
 	}
 }
 
-func (s *Sampler) Stats() Stats {
+// Quick is the cheap part of Stats: uptime, load, memory and the sampled CPU, all from
+// /proc and memory. The summary poll uses it: it must answer fast, and the disk and
+// sensor scan can't promise that (a hwmon driver may take milliseconds per read, and a
+// busy disk can stall statfs). On a laptop the scan alone took 25 ms of a 27 ms summary.
+func (s *Sampler) Quick() Stats {
 	var st Stats
 	if f := strings.Fields(read("/proc/uptime")); len(f) > 0 {
 		st.UptimeSec, _ = strconv.ParseFloat(f[0], 64)
@@ -267,11 +271,19 @@ func (s *Sampler) Stats() Stats {
 		}
 	}
 	st.MemTotal, st.MemUsed, st.SwapTotal, st.SwapUsed = ParseMeminfo(read("/proc/meminfo"))
+	s.mu.Lock()
+	st.CPUPercent = s.cpu
+	s.mu.Unlock()
+	return st
+}
+
+// Stats is everything the Overview page shows: Quick plus disks, sensors and network.
+func (s *Sampler) Stats() Stats {
+	st := s.Quick()
 	st.Disks = disks()
 	st.Temps = temps()
 	st.Net = parseNetDev(read("/proc/net/dev"))
 	s.mu.Lock()
-	st.CPUPercent = s.cpu
 	for i := range st.Net {
 		r := s.rates[st.Net[i].Name]
 		st.Net[i].RxRate, st.Net[i].TxRate = r[0], r[1]

@@ -294,7 +294,8 @@ type Summary struct {
 }
 
 func (l *Local) summary() Summary {
-	st := l.sampler.Stats()
+	// Only the cheap stats: disks and sensors are the Overview page's (GET /overview).
+	st := l.sampler.Quick()
 	s := Summary{Info: system.GetInfo(), CPUPercent: st.CPUPercent, MemTotal: st.MemTotal,
 		MemUsed: st.MemUsed, UptimeSec: st.UptimeSec, DashboardVersion: l.Version}
 	os := l.osStatus(false)

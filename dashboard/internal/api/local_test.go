@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,11 +38,30 @@ func waitFresh(t *testing.T, l *Local) {
 	}
 }
 
+// quietLocal is a Local whose Docker client points at a socket that isn't there, so a
+// summary's Docker call fails at once whatever the machine running the tests has.
+func quietLocal(t *testing.T) *Local {
+	t.Helper()
+	l := NewLocal("test", true, nil)
+	l.docker = docker.NewAt(filepath.Join(t.TempDir(), "docker.sock"))
+	return l
+}
+
+// stuckPolls fails the test with every goroutine's stack, so a failure in CI (where
+// there's no way to attach) shows what the polls were waiting on.
+func stuckPolls(t *testing.T, release chan struct{}, msg string) {
+	t.Helper()
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+	close(release) // let the stuck polls finish so the test can end
+	t.Fatalf("%s\n\n%s", msg, buf)
+}
+
 // A summary must answer from the caches while the slow commands behind it (rpm-ostree
 // status, the channel command) run in their own time: exactly one background refresh,
 // no matter how many polls arrive while it's stale.
 func TestSummaryFastWhileSlowCommandsRun(t *testing.T) {
-	l := NewLocal("test", true, nil)
+	l := quietLocal(t)
 	waitFresh(t, l)
 	var osCalls, chCalls atomic.Int32
 	release := make(chan struct{})
@@ -78,8 +98,15 @@ func TestSummaryFastWhileSlowCommandsRun(t *testing.T) {
 	select {
 	case <-polled:
 	case <-time.After(5 * time.Second):
-		close(release) // let the stuck polls finish so the test can end
-		t.Fatal("20 summary polls didn't finish: they waited on the slow commands")
+		stuckPolls(t, release, "20 summary polls didn't finish: they waited on the slow commands")
+	}
+	// The refreshes run in goroutines the polls started and may not have been scheduled
+	// yet when the polls are done: wait for them, then check there's one of each.
+	for deadline := time.Now().Add(5 * time.Second); osCalls.Load() < 1 || chCalls.Load() < 1; {
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	if osCalls.Load() != 1 || chCalls.Load() != 1 {
 		t.Fatalf("started %d os and %d channel refreshes, want one of each", osCalls.Load(), chCalls.Load())
@@ -113,7 +140,7 @@ func TestSummaryFastWhileSlowCommandsRun(t *testing.T) {
 // hold the cache's mutex while it does: with rpm-ostree blocked, summary polls would
 // queue behind it and time out, flapping the node offline from the main node.
 func TestSummaryFastWhileFreshLookRuns(t *testing.T) {
-	l := NewLocal("test", true, nil)
+	l := quietLocal(t)
 	waitFresh(t, l)
 	release := make(chan struct{})
 	l.osFetch = func() osupdate.Status {
@@ -140,8 +167,7 @@ func TestSummaryFastWhileFreshLookRuns(t *testing.T) {
 	select {
 	case <-polled:
 	case <-time.After(5 * time.Second):
-		close(release)
-		t.Fatal("summary polls waited on a fresh osStatus in flight")
+		stuckPolls(t, release, "summary polls waited on a fresh osStatus in flight")
 	}
 	select {
 	case <-freshDone:
