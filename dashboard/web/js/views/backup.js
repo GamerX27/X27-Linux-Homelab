@@ -228,7 +228,7 @@ export function renderExport(el, { api, node }) {
     if (job?.kind === 'import' && !jobRunning(job)) {
       if (job.waiting) {
         status.append(h('div.notice.warn.card-section', 'A network change is waiting: keep it on the ',
-          h('a', { href: `#/n/${encodeURIComponent(node.id)}/network` }, 'Network'), ' tab within 2 minutes, or it\'s undone.'));
+          h('a', { href: `#/system/network?node=${encodeURIComponent(node.id)}` }, 'Network'), ' within 2 minutes, or it\'s undone.'));
       }
       if (job.port) {
         const url = `${location.protocol}//${location.hostname}:${job.port}/`;
@@ -335,7 +335,7 @@ export function renderExport(el, { api, node }) {
     replace.addEventListener('change', syncApps);
     syncApps();
     const netWarn = h('div.notice.warn.hidden.card-section',
-      'The hostname, time zone and IPv4 settings are changed to the exported ones. An IPv4 change is undone after 2 minutes unless you keep it on the Network tab, so a wrong address can\'t lock you out.');
+      'The hostname, time zone and IPv4 settings are changed to the exported ones. An IPv4 change is undone after 2 minutes unless you keep it on System → Network, so a wrong address can\'t lock you out.');
     const parts = PARTS.filter(([id]) => pv.parts.includes(id)).map(([id, label]) => {
       const box = h('input', { type: 'checkbox', checked: id !== 'network' });
       if (id === 'network') box.addEventListener('change', () => netWarn.classList.toggle('hidden', !box.checked));

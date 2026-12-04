@@ -237,36 +237,63 @@ password. To use the terminal on a node, your user needs an account in `wheel` t
 
 ### What you can do
 
-**For all nodes (main page):** see every node with its version and channel, update the OS on
-several nodes at once, switch their channel, and update containers on all nodes.
+**The sidebar is the map.** Every feature has one place in it, and the pages that work on a
+single node — Docker (except Stacks), Files and System — share one layout: section pills, the
+section's tools, and a node picker on the far right. The picker is remembered once for the
+whole browser, so moving between these pages keeps the node; the `?node=<id>` in the address
+always wins, so links and reloads land where they point.
 
-**Docker (sidebar):** every node's compose stacks and containers, one section per node, behind a
-single filter. **Compose…** writes or edits a `compose.yml` on any node from here, so no node has
-to be opened first; the **⋯** menu on a stack holds logs, backups, moves and high availability.
+- **Home:** every node at a glance, with what needs attention.
+- **Nodes:** every node with its version and channel: add, rename and remove nodes, update the
+  OS on several at once, switch their channel, and update containers on all of them.
+- **Docker:** **Stacks** shows every node's compose stacks and their containers, one section
+  per node, behind a single filter: start, stop, update, edit, remove, back up, move to another
+  node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available, with
+  logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors
+  and warnings highlighted, download. **Custom compose…** writes or edits a `compose.yml` on any
+  node from here, so no node has to be opened first. **Backups** (apps archived on a schedule or
+  now, kept per app), **Images** and **Volumes & networks** for cleanup, and **Engine** (the
+  Docker engine on or off) work on one node at a time.
+- **Files:** your home folder and network shares, like a desktop file manager: list or grid
+  view with image thumbnails, a sidebar with Home, the shares and folders you pin,
+  click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows,
+  Enter, Backspace, F2, Delete, Ctrl+A, Ctrl+C/X/V), and drag onto a folder or breadcrumb to
+  move (Ctrl to copy). Edit, upload, download, rename, delete, with the same permissions as
+  over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick
+  where it goes and what happens to files that already exist), in the background with progress
+  and Cancel. The **Network shares** section mounts NFS and SMB shares from a NAS under
+  `/var/mnt` for your containers: add, test, mount, unmount, remove.
+- **System:** one node at a time: **General** (hostname, time zone, network time, and other
+  services like smartd and the QEMU guest agent on or off), **Network** (IPv4 per connection,
+  DHCP or static, gateway, DNS, undone after 2 minutes unless kept; the dashboard's addresses,
+  port and certificate fingerprint; the SSH server; NetBird — the virtual IP is under
+  [Cluster](#cluster)), **Users** (wheel and docker membership, login shell, password, lock,
+  add and delete, and the boot services that set them for every user), **Logs** (the system
+  journal, the kernel, or one service; filter, follow live, download), **Terminal** (a shell in
+  the browser, as your user; if the connection drops or you leave the page, the shell and what
+  runs in it keep going for 15 minutes, and the page reconnects with the output it missed), and
+  **Export & import** (every app's config plus the server's own settings in one file, and
+  restoring it here or on a new server).
+- **Updates:** the OS image across the fleet: which node has an update, and updating several at
+  once.
+- **Settings** holds the pages that belong to no single node, one menu on the left:
+  **Cluster** (a [virtual IP](#cluster) with two or more member nodes,
+  [shares mounted on every node](#cluster-shares), and
+  [high-availability apps](#high-availability-apps) that run wherever the virtual IP is),
+  **Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
+  node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
+  worked), and **Account** (picture, theme, logging out).
 
-**Settings (sidebar)** holds the pages that belong to no single node, one menu on the left:
-**Cluster** (a [virtual IP](#cluster) with two or more member nodes,
-[shares mounted on every node](#cluster-shares), and
-[high-availability apps](#high-availability-apps) that run wherever the virtual IP is),
-**Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
-node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
-worked), and **Account** (picture, theme, logging out).
+**For each node:** the page holds **Overview** (CPU, memory, disks, network, temperatures,
+uptime, OS version) and **Updates** (the current OS image, an available update, the last
+update and its log; update or roll back, **automatic updates** on a schedule, **Gotify
+messages** about updates and failed backups, and the release channel), plus shortcut buttons to
+that node's Docker, Files, System and Terminal. The title bar's **⋯** menu reboots or shuts
+the node down.
 
-**For each node:** the title bar's **⋯** menu reboots or shuts the node down, and the tabs hold
-the rest:
-
-| Tab | What's on it |
-|---|---|
-| Overview | CPU, memory, disks, network, temperatures, uptime, OS version |
-| Updates | Current OS image, available update, last update and its log; update or roll back. **Automatic updates** on a schedule, **Gotify messages** about updates and failed backups, and the release channel |
-| Docker | **Stacks:** your compose stacks and their containers: start, stop, update, edit, remove, back up, move to another node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available. Logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors and warnings highlighted, download. **Backups:** apps archived on a schedule or now, kept per app. **Images** and **Volumes & networks** for cleanup. **Settings:** the Docker engine on or off |
-| Files | **Files:** your home folder and network shares, like a desktop file manager: list or grid view with image thumbnails, a sidebar with Home, the shares and folders you pin, click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows, Enter, Backspace, F2, Delete, Ctrl+A, Ctrl+C/X/V), and drag onto a folder or breadcrumb to move (Ctrl to copy). Edit, upload, download, rename, delete, with the same permissions as over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick where it goes and what happens to files that already exist), in the background with progress and Cancel. **Network shares:** NFS and SMB shares from a NAS, mounted under `/var/mnt` for your containers: add, test, mount, unmount, remove |
-| Network | IPv4 per connection (DHCP or static, gateway, DNS), undone after 2 minutes unless kept; the dashboard's addresses, port and certificate fingerprint; the SSH server; NetBird. The virtual IP is under [Cluster](#cluster) |
-| System | **General:** hostname, time zone, network time, and other services (smartd, the QEMU guest agent) on or off. **Users:** wheel and docker membership, login shell, password, lock, add and delete, and the boot services that set them for every user. **Logs:** the system journal, the kernel, or one service; filter, follow live, download. **Export & import:** every app's config plus the server's own settings in one file, and restoring it here or on a new server |
-| Terminal | A shell in the browser, as your user. If the connection drops (or you leave the tab), the shell and what runs in it keep going for 15 minutes, and the page reconnects to it with the output it missed |
-
-Each sub-tab has its own address, like `#/n/<node>/system/logs`, so a reload stays on it. Old
-addresses (Backup, System → Settings, Features, Activity) still lead to where those pages went.
+Each hub section has its own address, like `#/system/logs?node=<node>`, so a reload stays on
+it. Old addresses (the node tabs, Backup, Storage, System → Settings, Features, Activity) still
+lead to where those pages went.
 
 ### Cluster
 
@@ -438,7 +465,7 @@ paired nodes' tokens. Keep it somewhere safe.
 (one that's already in `~/docker` is skipped unless you tick **Replace**, which writes the
 exported files over it and keeps the rest), whether to start them, and which server settings
 to apply. Network & host is off by default; an IPv4 change from it is undone after 2 minutes
-unless you keep it on the Network tab. The import runs in the background with a log, like
+unless you keep it on the System → Network page. The import runs in the background with a log, like
 a backup. Files can't be written outside `~/docker`, symlinks are recreated as they were, and
 files the exporting user owned become yours.
 
@@ -518,7 +545,7 @@ dashboard port 9443     # change the port (default 9090)
 dashboard disable
 ```
 
-`status` and `port` are also on each node's **Network** tab (Dashboard access), and a paired node's port under
+`status` and `port` are also on each node's **System → Network** page (Dashboard access), and a paired node's port under
 **⋯ → Change port…** on the main page (the main node then follows it).
 
 Settings are in `/etc/dashboard.conf`; certificate, nodes, sessions and API tokens in
@@ -629,7 +656,7 @@ netbird status
 ```
 
 It stays connected across reboots and updates. `sudo netbird down` disconnects, and
-`sudo systemctl disable --now netbird` turns it off. The dashboard's **Network** tab does all
+`sudo systemctl disable --now netbird` turns it off. The dashboard's **System → Network** page does all
 of this too: turn it on, connect with a setup key or a browser login, see the peers, disconnect.
 
 Settings go in `/etc/sysconfig/netbird`, state is in `/var/lib/netbird`, logs with
@@ -699,4 +726,4 @@ reboot, done). `DASHBOARD_FAKE_OS=fail` makes it come back on the old image.
 works without root or a NAS. A test against the server `fail.example` fails.
 
 `DASHBOARD_FAKE_NETWORK=1 dashboard serve --dev` fakes one wired connection for the
-Network tab, with the same 2-minute revert.
+System → Network page, with the same 2-minute revert.

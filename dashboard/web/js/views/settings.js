@@ -2,11 +2,11 @@ import { h, clear, busy, toast, card, kv, toggleRow, loadingCard, errorNotice } 
 import { featureCards, CLAIMED_SERVICES } from './features.js';
 
 // System → General: the node's name, its clock, and the services that have no other home.
-// Network settings are on the Network tab; reboot and shut down are in the node's ⋯ menu.
+// Network settings are under System → Network; reboot and shut down are in the node's ⋯ menu.
 export function renderSettings(el, { api, node, refreshNodes }) {
   const top = h('div.card-slot', loadingCard());
   const services = featureCards(api, node, { services: { except: CLAIMED_SERVICES }, title: 'Services',
-    intro: 'Other system services you can turn on or off. SSH is under Network, Docker under Docker → Settings.' });
+    intro: 'Other system services you can turn on or off. SSH is under Network, Docker under Docker → Engine.' });
   let stopped = false;
   clear(el, h('div.stack', top, services));
 

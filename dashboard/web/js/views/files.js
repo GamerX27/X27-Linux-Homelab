@@ -113,7 +113,10 @@ function withRoot(api, root) {
   return { ...api, get: (p) => api.get(add(p)), post: (p, b) => api.post(add(p), b), url: (p) => api.url(add(p)) };
 }
 
-export function renderFiles(el, { api: nodeApi, node, query }) {
+export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
+  // Where this view lives in the address: the node's Files tab by default, or the hub's
+  // #/files?node=<id> when rendered from the sidebar. Takes the query string, '?' included.
+  const baseURL = filesURL || ((q) => `#/n/${encodeURIComponent(node.id)}/files/files${q}`);
   const root = query?.get('root') || '';
   const api = withRoot(nodeApi, root);
   const place = `${node.id}:${root}`;
@@ -186,7 +189,7 @@ export function renderFiles(el, { api: nodeApi, node, query }) {
     const q = new URLSearchParams();
     if (r) q.set('root', r);
     if (p) q.set('path', p);
-    return `#/n/${encodeURIComponent(node.id)}/files/files${q.size ? `?${q}` : ''}`;
+    return baseURL(q.size ? `?${q}` : '');
   };
   const goPlace = (r, p = '') => { if (r === root) load(p); else location.hash = placeURL(r, p); };
 
@@ -470,10 +473,14 @@ export function renderFiles(el, { api: nodeApi, node, query }) {
   }
 
   // Keep the folder in the address so a reload or a shared link lands here. replaceState
-  // doesn't fire hashchange, so the view isn't rebuilt.
+  // doesn't fire hashchange, so the view isn't rebuilt. In the hub the address must match the
+  // hub's path exactly (the shares section shares the prefix); on a node tab any address under
+  // the tab's does, except the shares sub-tab's.
   function syncURL() {
-    const tab = `#/n/${encodeURIComponent(node.id)}/files`;
-    if (!location.hash.startsWith(tab) || location.hash.startsWith(`${tab}/shares`)) return;
+    const here = filesURL ? baseURL('').split('?')[0] : `#/n/${encodeURIComponent(node.id)}/files`;
+    const okHere = filesURL ? location.hash.split('?')[0] === here
+      : location.hash.startsWith(here) && !location.hash.startsWith(`${here}/shares`);
+    if (!okHere) return;
     history.replaceState(null, '', placeURL(root, dir));
   }
 

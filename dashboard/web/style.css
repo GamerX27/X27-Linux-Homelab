@@ -122,6 +122,11 @@ h3 { font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: up
 .tab:hover { color: var(--text); border-bottom-color: var(--border); }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 550; }
 
+/* A node page's shortcuts into the hubs, and the hubs' own pills + tools + node picker row.
+   Both wrap on a phone instead of scrolling sideways. */
+.node-jump { flex-wrap: wrap; gap: 8px; margin: -8px 0 16px; }
+.hub-row { flex-wrap: wrap; gap: 8px; }
+
 /* Cards & grid */
 .grid { display: grid; gap: 16px; }
 .grid.tiles { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }

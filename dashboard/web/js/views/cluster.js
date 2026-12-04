@@ -42,7 +42,7 @@ function setIntervals(sel, mode, value) {
   sel.value = String(list.some(([v]) => v === value) ? value : DEFAULT_INTERVAL[mode] || '');
 }
 
-// The dialog that makes a stack highly available, from the Cluster page or a node's Docker tab.
+// The dialog that makes a stack highly available, from the Cluster page or the Docker hub.
 export async function makeHADialog({ stack = '', node = '', onDone } = {}) {
   let cl;
   try { cl = await api.get('/api/cluster'); } catch (e) { toast(e.message, true); return; }
@@ -174,7 +174,7 @@ export async function editHAApp(a, onDone) {
   if (ok) { toast(`${a.name} saved.`); onDone?.(); }
 }
 
-// An HA app's settings, from a node's Docker tab: looks the app up by name first.
+// An HA app's settings, from the Docker hub: looks the app up by name first.
 export async function openHAApp(name, onDone) {
   let cl;
   try { cl = await api.get('/api/cluster'); } catch (e) { toast(e.message, true); return; }
@@ -421,7 +421,7 @@ export function renderCluster(el, { menuButton }) {
           { label: 'Copy its compose files to every member', disabled: ro(), onclick: async () => {
             try { const r = await api.post(`/api/cluster/apps/${encodeURIComponent(a.name)}/sync`); toast(r.output || 'Copied.'); } catch (e) { toast(e.message, true); }
           } },
-          { label: 'Open on the node that runs it', hidden: !cl.holder, onclick: () => { location.hash = `#/n/${encodeURIComponent(cl.holder)}/docker`; } },
+          { label: 'Open on the node that runs it', hidden: !cl.holder, onclick: () => { location.hash = `#/docker?node=${encodeURIComponent(cl.holder)}`; } },
           { sep: true },
           { label: 'Make ordinary…', danger: true, disabled: ro(), onclick: () => appRemove(a) },
         ], `Actions for ${a.name}`)));

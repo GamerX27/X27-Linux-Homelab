@@ -20,7 +20,7 @@ async function showLog(api, name) {
 }
 
 // The OS image: what runs, updating it now or on a schedule, messages about it, and the
-// channel it follows. Container image updates live in the Docker tab.
+// channel it follows. Container image updates live in the Docker hub.
 export function renderUpdates(el, { api, node, refreshNodes }) {
   let timer, chTimer, stopped = false;
   const osCard = h('div.card', h('div.empty', 'Loading…'));

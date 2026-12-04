@@ -154,7 +154,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   if (view?.filter) view.filter.addEventListener('input', onFilter);
   const newStackBtn = h('a.btn.primary', { href: `#/docker/install?node=${encodeURIComponent(node?.id || 'local')}` }, icon('plus', 15), 'Install app');
   const customBtn = h('button.btn', { onclick: () => openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }),
-    title: 'Write or paste your own compose.yml' }, 'Custom compose');
+    title: 'Write or paste your own compose.yml' }, 'Custom compose…');
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
   const toolEls = [view?.filter ? null : filter, refreshBtn, section === 'Apps' ? customBtn : null, section === 'Apps' ? newStackBtn : null];
   // On the Docker page the page has the filter, Compose and Install app, and each node

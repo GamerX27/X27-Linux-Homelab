@@ -3,12 +3,12 @@ import { h, clear, when, busy, confirmAction, toast, modal, bytes, card, kv, tog
 
 // What used to be the Features page, as cards that live next to what they're about:
 // automatic updates and Gotify on Updates, NetBird and SSH on Network, the user boot
-// services on Users, the Docker engine on Docker → Settings, and the rest on System → General.
+// services on Users, the Docker engine on Docker → Engine, and the rest on System → General.
 
 // Services that have a home on another page; System → General lists the others.
 export const CLAIMED_SERVICES = ['ssh', 'netbird', 'docker', 'docker-group', 'fish-default-shell'];
 
-const logsLink = (node, unit) => h('a.btn.small.ghost', { href: `#/n/${encodeURIComponent(node.id)}/system/logs?unit=${encodeURIComponent(unit)}` }, 'Logs');
+const logsLink = (node, unit) => h('a.btn.small.ghost', { href: `#/system/logs?node=${encodeURIComponent(node.id)}&unit=${encodeURIComponent(unit)}` }, 'Logs');
 
 // Cards built from GET /features, redrawn after every change. parts:
 //   { autoupdate: true, gotify: true } — the update schedule and Gotify messages

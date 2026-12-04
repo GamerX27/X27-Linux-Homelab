@@ -3,6 +3,7 @@ import { h, clear, meter, sparkline, bytes, rate, duration, pct, autoPending, ne
 // Refreshes every 3 s while open; keeps a minute of CPU and memory history client-side.
 export function renderOverview(el, { api, node }) {
   const tabLink = (tab) => `#/n/${encodeURIComponent(node.id)}/${tab}`;
+  const hubLink = (path) => `#/${path}?node=${encodeURIComponent(node.id)}`;
   const hist = { cpu: [], mem: [] };
   let timer, stopped = false;
   const err = h('div.notice.warn.hidden');
@@ -37,8 +38,8 @@ export function renderOverview(el, { api, node }) {
         + (s.swapTotal ? ` · swap ${bytes(s.swapUsed)}` : ''), sparkline(hist.mem)),
       tile('Uptime', duration(s.uptimeSec), null, `since ${new Date(Date.now() - s.uptimeSec * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`),
       docker
-        ? tile('Containers', docker.ContainersRunning, `of ${docker.Containers} running`, `${docker.Images} images · Docker ${docker.ServerVersion}`, null, tabLink('docker'))
-        : tile('Containers', '—', null, dockerError || 'Docker unavailable', null, tabLink('docker/settings')));
+        ? tile('Containers', docker.ContainersRunning, `of ${docker.Containers} running`, `${docker.Images} images · Docker ${docker.ServerVersion}`, null, hubLink('docker'))
+        : tile('Containers', '—', null, dockerError || 'Docker unavailable', null, hubLink('docker/engine')));
 
     const disks = h('div.card', h('h2', 'Disks'),
       s.disks?.length ? s.disks.map((d) => {

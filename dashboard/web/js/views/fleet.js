@@ -259,7 +259,7 @@ export async function runContainerUpdates(ctNodes, refreshNodes) {
         return !jobRunning(j);
       }, 2000, 60 * 60000);
       const log = (await api.get(`${base}/log`).catch(() => ({}))).text;
-      if (!finished) set('ct', n.id, 'warn', 'Still updating, see its Docker tab', log);
+      if (!finished) set('ct', n.id, 'warn', 'Still updating, see Docker', log);
       else set('ct', n.id, j.phase === 'failed' ? 'crit' : 'good', jobSummary(j), log);
     } catch (e) { set('ct', n.id, 'crit', e.message); }
   }));
@@ -404,7 +404,7 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
       groups.set(label, g);
     }
     return h('li',
-      h('a.ct-updates-node', { href: `#/n/${encodeURIComponent(n.id)}/docker` }, n.name, icon('chevron-right', 14)),
+      h('a.ct-updates-node', { href: `#/docker?node=${encodeURIComponent(n.id)}` }, n.name, icon('chevron-right', 14)),
       groups.size ? h('ul', [...groups].sort(([a], [b]) => (a === 'Standalone') - (b === 'Standalone') || a.localeCompare(b))
         .map(([label, g]) => h('li',
           h('div', h('strong', label), g.names.length ? h('span.muted', ` · ${g.names.join(', ')}`) : null),

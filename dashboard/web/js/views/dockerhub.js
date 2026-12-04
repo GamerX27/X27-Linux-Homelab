@@ -1,16 +1,29 @@
 import { h, clear, icon, modal, toast, segmented, menuOpen } from '../ui.js';
 import * as api from '../api.js';
-import { renderNodeApps } from './docker.js';
+import { renderNodeApps, renderDockerImages, renderDockerVolumes, renderDockerSettings } from './docker.js';
+import { renderBackups } from './backup.js';
+import { renderNodeHub } from './nodehub.js';
 import { nodeState } from './fleet.js';
 import { openStackEditor } from './stackeditor.js';
 
 const HUB = '#/docker';
 
+// The Docker hub's sections. Stacks is the hub's own page (every node at once); the others are
+// one node at a time, over the shared hub layout.
+const DOCKER_SECTIONS = [['apps', 'Stacks', null], ['backups', 'Backups', renderBackups],
+  ['images', 'Images', renderDockerImages], ['volumes', 'Volumes & networks', renderDockerVolumes],
+  ['engine', 'Engine', renderDockerSettings]];
+
 // The Docker page: every stack and container on every node, one section per node, each section
 // the node's own view (stacks, containers, updates, moves and HA), all sharing one filter. A
 // compose file is written or edited from here too, so nobody has to visit a node first.
-// The address keeps the filter: #/docker?q=<text>&updates=1&node=<id>.
-export function renderDockerHub(el, { nodes, refreshNodes, menuButton, query }) {
+// The address keeps the filter: #/docker?q=<text>&updates=1&node=<id>. The other sections
+// (#/docker/backups and so on) are one node at a time, like the Files and System hubs.
+export function renderDockerHub(el, { nodes, refreshNodes, menuButton, query, section, me }) {
+  if (section && DOCKER_SECTIONS.some(([id]) => id === section) && section !== 'apps') {
+    return renderNodeHub(el, { base: HUB, title: 'Docker', sub: 'Compose stacks and their containers on every node',
+      sections: DOCKER_SECTIONS, nodes, menuButton, query, section, me, refreshNodes });
+  }
   const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter stacks, containers or images…',
     'aria-label': 'Filter', value: query.get('q') || '', oninput: () => onFilter() });
   let onlyUpdates = query.get('updates') === '1';
@@ -108,14 +121,21 @@ export function renderDockerHub(el, { nodes, refreshNodes, menuButton, query }) 
     showEmpty();
   }
 
+  // The section pills: the other sections are one node at a time, so a narrowed Stacks (one
+  // node chosen) passes that node on; otherwise the hub picks the remembered one.
+  const pills = segmented(DOCKER_SECTIONS.map(([id, label]) => [id, label]), 'apps', (id) => {
+    if (id === 'apps') return; // already here; keep the filter
+    location.hash = `${HUB}/${id}${only ? `?node=${encodeURIComponent(only)}` : ''}`;
+  });
+
   clear(el,
     h('div.page-head',
       h('div.row', menuButton(), h('div', h('h1', 'Docker'), h('div.sub', 'Compose stacks and their containers on every node'))),
       h('div.page-actions',
-        h('button.btn', { onclick: () => composeDialog(nodes(), only, build) }, icon('file-code', 15), 'Compose…'),
+        h('button.btn', { onclick: () => composeDialog(nodes(), only, build) }, icon('file-code', 15), 'Custom compose…'),
         h('button.btn.primary', { onclick: () => installApp(nodes(), only) }, icon('plus', 15), 'Install app'))),
     h('div.stack',
-      h('div.row.apps-tools', filter, chips, h('span.spacer'), nodeSel),
+      h('div.row.apps-tools', pills, filter, chips, h('span.spacer'), nodeSel),
       list));
   drawChips();
   build();
@@ -131,8 +151,8 @@ export function renderDockerHub(el, { nodes, refreshNodes, menuButton, query }) 
   return () => { document.removeEventListener('nodes', onNodes); sections.forEach((s) => s.stop?.()); };
 }
 
-// A compose file on any node: pick the node and a stack (or a new one), then the editor a node's
-// own Docker tab opens. The list of stacks is that node's, so nothing has to be typed from memory.
+// A compose file on any node: pick the node and a stack (or a new one), then the stack editor.
+// The list of stacks is that node's, so nothing has to be typed from memory.
 async function composeDialog(all, only, onSaved) {
   const online = all.filter((n) => n.online && !n.absent);
   if (!online.length) { toast('No node is online.', true); return; }

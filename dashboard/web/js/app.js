@@ -5,48 +5,41 @@ import { renderDockerHub } from './views/dockerhub.js';
 import { renderCatalog } from './views/catalog.js';
 import { renderNodes, nodeState } from './views/fleet.js';
 import { renderUpdatesHub } from './views/updatehub.js';
-import { renderStorageHub } from './views/storagehub.js';
+import { renderFilesHub } from './views/fileshub.js';
+import { renderSystemHub } from './views/systemhub.js';
 import { renderPrefs } from './views/prefs.js';
 import { renderOverview } from './views/overview.js';
 import { renderUpdates } from './views/updates.js';
-import { renderDockerApps, renderDockerImages, renderDockerVolumes, renderDockerSettings } from './views/docker.js';
-import { renderTerminal } from './views/terminal.js';
-import { renderFiles } from './views/files.js';
-import { renderStorage } from './views/storage.js';
-import { renderNetwork } from './views/network.js';
-import { renderSettings } from './views/settings.js';
 import { renderRollout } from './views/rollout.js';
-import { renderUsers } from './views/users.js';
-import { renderLogs } from './views/logs.js';
-import { renderBackups, renderExport } from './views/backup.js';
-import { renderGroup } from './views/group.js';
 
+// The node page: the machine itself. Everything else lives in a hub in the sidebar, and the
+// shortcut row under the title leads there with this node picked.
 const TABS = [
   ['overview', 'Overview', renderOverview],
   ['updates', 'Updates', renderUpdates],
-  ['docker', 'Docker', renderGroup([['apps', 'Stacks', renderDockerApps], ['backups', 'Backups', renderBackups],
-    ['images', 'Images', renderDockerImages], ['volumes', 'Volumes & networks', renderDockerVolumes], ['settings', 'Settings', renderDockerSettings]])],
-  ['files', 'Files', renderGroup([['files', 'Files', renderFiles], ['shares', 'Network shares', renderStorage]])],
-  ['network', 'Network', renderNetwork],
-  ['system', 'System', renderGroup([['general', 'General', renderSettings], ['users', 'Users', renderUsers],
-    ['logs', 'Logs', renderLogs], ['export', 'Export & import', renderExport]])],
-  ['terminal', 'Terminal', renderTerminal],
 ];
 
-// Pages that moved, so old links and bookmarks still land in the right place. Keys are a tab
-// or tab/sub-tab; '#/settings/changes' is the Activity page, filtered to the node.
+// Node tabs that moved to the sidebar hubs, so old links and bookmarks still land there. Keys
+// are a tab or tab/sub-tab; the node becomes ?node=<id> on the way, so root, path and unit
+// survive. '#/settings/changes' is the Activity page, filtered to the node.
 const ALIASES = {
-  storage: 'files/shares', logs: 'system/logs', users: 'system/users',
-  settings: 'system/general', 'system/settings': 'system/general',
+  docker: '#/docker', 'docker/apps': '#/docker', 'docker/backups': '#/docker/backups', 'docker/images': '#/docker/images',
+  'docker/volumes': '#/docker/volumes', 'docker/settings': '#/docker/engine',
+  files: '#/files', 'files/files': '#/files', 'files/shares': '#/files/shares', storage: '#/files/shares',
+  network: '#/system/network', system: '#/system', 'system/general': '#/system', 'system/settings': '#/system',
+  settings: '#/system', 'system/users': '#/system/users', users: '#/system/users', 'system/logs': '#/system/logs', logs: '#/system/logs',
+  'system/export': '#/system/export', 'backup/export': '#/system/export', terminal: '#/system/terminal',
+  backup: '#/docker/backups', 'backup/backups': '#/docker/backups',
   features: 'updates', 'system/features': 'updates',
-  backup: 'docker/backups', 'backup/backups': 'docker/backups', 'backup/export': 'system/export',
   activity: '#/settings/changes', 'system/activity': '#/settings/changes',
 };
 
 // Pages that changed address, so old links and bookmarks still land on them: #/apps is the
-// Docker page, and Cluster, Integrations and Activity now live under Settings.
+// Docker page, Cluster, Integrations and Activity live under Settings, and the old Storage
+// hub's sections moved to Docker → Backups and Files → Network shares.
 const MOVED = [['#/apps', '#/docker'], ['#/cluster', '#/settings/cluster'],
-  ['#/integrations', '#/settings/integrations'], ['#/activity', '#/settings/changes']];
+  ['#/integrations', '#/settings/integrations'], ['#/activity', '#/settings/changes'],
+  ['#/storage/shares', '#/files/shares'], ['#/storage/backups', '#/docker/backups'], ['#/storage', '#/docker/backups']];
 
 const root = document.getElementById('root');
 const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null,
@@ -121,24 +114,23 @@ let shell;
 function showApp() {
   const nav = h('nav.side-nodes');
   const main = h('main.main');
-  const themeSel = themeSelect();
   const app = h('div.app',
     h('aside.sidebar',
       h('div.brand', icon('server', 22), 'Homelab'),
       h('div.side-label', 'Global'),
       h('a.side-link', { href: '#/', 'data-route': 'home' }, icon('home', 16), h('span.name', 'Home')),
-      h('a.side-link', { href: '#/docker', 'data-route': 'docker' }, icon('box', 16), h('span.name', 'Docker')),
       h('a.side-link', { href: '#/nodes', 'data-route': 'nodes' }, icon('server', 16), h('span.name', 'Nodes')),
-      h('a.side-link', { href: '#/storage', 'data-route': 'storage' }, icon('folder', 16), h('span.name', 'Storage & backups')),
+      h('a.side-link', { href: '#/docker', 'data-route': 'docker' }, icon('box', 16), h('span.name', 'Docker')),
+      h('a.side-link', { href: '#/files', 'data-route': 'files' }, icon('folder', 16), h('span.name', 'Files')),
+      h('a.side-link', { href: '#/system', 'data-route': 'system' }, icon('cpu', 16), h('span.name', 'System')),
       h('a.side-link', { href: '#/updates', 'data-route': 'updates' }, icon('download', 16), h('span.name', 'Updates')),
       h('a.side-link', { href: '#/settings', 'data-route': 'settings' }, icon('pencil', 16), h('span.name', 'Settings')),
       h('div.side-label', 'Nodes'),
       nav,
       h('div.side-foot',
-        h('button.profile-btn', { onclick: profileDialog, title: 'Profile picture (Gravatar)' },
+        h('button.profile-btn', { onclick: () => { location.hash = '#/settings/account'; }, title: 'Account settings' },
           state.avatarEl = avatar(state.me.user, state.me.gravatar),
           h('span', h('span.muted', { style: { display: 'block', fontSize: '11.5px' } }, 'Signed in as'), h('strong', state.me.user))),
-        h('div.row', h('span.muted', 'Theme'), themeSel),
         h('div.row', h('span.faint', `dashboard ${state.me.version}`),
           h('button.btn.small.ghost', { onclick: logout, title: 'Log out' }, icon('logout', 14), 'Log out')))),
     // Phones: the sidebar slides over the page; tapping outside it closes it.
@@ -264,10 +256,11 @@ function renderNav() {
       h('span.dot', { class: cls, 'aria-label': label }), h('span.name', n.name),
       n.summary?.updateAvailable && !autoPending(n.summary) ? h('span.badge.update', { title: 'OS update available' }, '') : null);
   }));
-  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.dockerHub && !cur.nodes && !cur.storageHub && !cur.updatesHub && !cur.settings);
+  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.dockerHub && !cur.nodes && !cur.filesHub && !cur.systemHub && !cur.updatesHub && !cur.settings);
   shell.app.querySelector('[data-route=docker]').classList.toggle('active', !!cur.dockerHub);
   shell.app.querySelector('[data-route=nodes]').classList.toggle('active', !!cur.nodes);
-  shell.app.querySelector('[data-route=storage]').classList.toggle('active', !!cur.storageHub);
+  shell.app.querySelector('[data-route=files]').classList.toggle('active', !!cur.filesHub);
+  shell.app.querySelector('[data-route=system]').classList.toggle('active', !!cur.systemHub);
   shell.app.querySelector('[data-route=updates]').classList.toggle('active', !!cur.updatesHub);
   shell.app.querySelector('[data-route=settings]').classList.toggle('active', !!cur.settings);
 }
@@ -309,13 +302,17 @@ function nodeMenu(n) {
 function parseRoute() {
   if (/^#\/update\b/.test(location.hash)) return { id: null, update: true };
   if (/^#\/updates\b/.test(location.hash)) return { id: null, updatesHub: true };
-  if (/^#\/storage\b/.test(location.hash)) {
-    const m = location.hash.match(/^#\/storage\/([^?]+)/);
-    return { id: null, storageHub: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? m[1] : 'backups' };
-  }
+  const hub = (re, flags = {}) => {
+    const m = location.hash.match(re);
+    if (!m) return null;
+    return { id: null, query: new URLSearchParams(location.hash.split('?')[1] || ''), section: m[1] || '', ...flags };
+  };
+  let hubRoute = hub(/^#\/files\b(?:\/([a-z-]+))?/, { filesHub: true })
+    || hub(/^#\/system\b(?:\/([a-z-]+))?/, { systemHub: true })
+    || hub(/^#\/(?:docker|apps)\/install\b()/, { dockerHub: true, install: true })
+    || hub(/^#\/(?:docker|apps)\b(?:\/([a-z-]+))?/, { dockerHub: true });
+  if (hubRoute) return hubRoute;
   if (/^#\/nodes\b/.test(location.hash)) return { id: null, nodes: true };
-  if (/^#\/(?:docker|apps)\/install\b/.test(location.hash)) return { id: null, dockerHub: true, install: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
-  if (/^#\/(?:docker|apps)\b/.test(location.hash)) return { id: null, dockerHub: true, query: new URLSearchParams(location.hash.split('?')[1] || '') };
   if (/^#\/settings\b/.test(location.hash)) {
     const m = location.hash.match(/^#\/settings\/([^?]*)/);
     return { id: null, settings: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? decodeURIComponent(m[1]) : '' };
@@ -373,8 +370,12 @@ function route() {
     state.cleanup = renderUpdatesHub(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
     return;
   }
-  if (r.storageHub) {
-    state.cleanup = renderStorageHub(main, { nodes: () => state.nodes, menuButton, query: r.query, sub: r.sub });
+  if (r.filesHub) {
+    state.cleanup = renderFilesHub(main, { nodes: () => state.nodes, menuButton, query: r.query, section: r.section, me: state.me, refreshNodes });
+    return;
+  }
+  if (r.systemHub) {
+    state.cleanup = renderSystemHub(main, { nodes: () => state.nodes, menuButton, query: r.query, section: r.section, me: state.me, refreshNodes });
     return;
   }
   if (r.nodes) {
@@ -386,7 +387,7 @@ function route() {
     return;
   }
   if (r.dockerHub) {
-    state.cleanup = renderDockerHub(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query });
+    state.cleanup = renderDockerHub(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query, section: r.section, me: state.me });
     return;
   }
   if (r.settings) {
@@ -403,10 +404,18 @@ function route() {
   const n = findNode(r.id);
   const tab = TABS.find((t) => t[0] === r.tab) || TABS[0];
   const body = h('div');
+  const nodeParam = encodeURIComponent(r.id);
+  // The rest of what the node's tabs used to hold, one shortcut per hub, already on this node.
+  const jump = (href, ic, label) => h('a.btn.small', { href }, icon(ic, 14), label);
   clear(main,
     h('div.page-head', h('div.row', menuButton(), shell.head = h('div')), nodeMenu(n)),
+    n.absent ? null : h('div.row.node-jump',
+      jump(`#/docker?node=${nodeParam}`, 'box', 'Docker'),
+      jump(`#/files?node=${nodeParam}`, 'folder', 'Files'),
+      jump(`#/system?node=${nodeParam}`, 'cpu', 'System'),
+      jump(`#/system/terminal?node=${nodeParam}`, 'server', 'Terminal')),
     h('div.tabs', { role: 'tablist' }, TABS.map(([id, name]) =>
-      h('a.tab', { href: `#/n/${encodeURIComponent(r.id)}/${id}`, role: 'tab', class: id === tab[0] ? 'active' : '',
+      h('a.tab', { href: `#/n/${nodeParam}/${id}`, role: 'tab', class: id === tab[0] ? 'active' : '',
         'aria-selected': String(id === tab[0]) }, name))),
     body);
   drawHead();
