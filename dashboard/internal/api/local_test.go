@@ -62,8 +62,10 @@ func TestSummaryFastWhileSlowCommandsRun(t *testing.T) {
 	l.chAt = time.Time{}
 	l.chMu.Unlock()
 
+	// The fetches block until release is closed, so a poll that waits on them never
+	// finishes. The limit only has to tell "blocked" from "slow": a busy build machine
+	// (the image build runs this next to other stages) can take well over half a second.
 	var wg sync.WaitGroup
-	start := time.Now()
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
 		go func() {
@@ -71,9 +73,13 @@ func TestSummaryFastWhileSlowCommandsRun(t *testing.T) {
 			l.summary()
 		}()
 	}
-	wg.Wait()
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Fatalf("20 summary polls took %v: they waited on the slow commands", d)
+	polled := make(chan struct{})
+	go func() { wg.Wait(); close(polled) }()
+	select {
+	case <-polled:
+	case <-time.After(5 * time.Second):
+		close(release) // let the stuck polls finish so the test can end
+		t.Fatal("20 summary polls didn't finish: they waited on the slow commands")
 	}
 	if osCalls.Load() != 1 || chCalls.Load() != 1 {
 		t.Fatalf("started %d os and %d channel refreshes, want one of each", osCalls.Load(), chCalls.Load())
@@ -123,12 +129,19 @@ func TestSummaryFastWhileFreshLookRuns(t *testing.T) {
 		defer close(freshDone)
 		l.osStatus(true)
 	}()
-	start := time.Now()
-	for i := 0; i < 5; i++ {
-		l.summary()
-	}
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Fatalf("summary polls waited %v on a fresh osStatus in flight", d)
+	// As above: a poll stuck behind the fetch never finishes, so the limit is generous.
+	polled := make(chan struct{})
+	go func() {
+		defer close(polled)
+		for i := 0; i < 5; i++ {
+			l.summary()
+		}
+	}()
+	select {
+	case <-polled:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("summary polls waited on a fresh osStatus in flight")
 	}
 	select {
 	case <-freshDone:
