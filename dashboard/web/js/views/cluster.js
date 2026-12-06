@@ -46,7 +46,7 @@ function setIntervals(sel, mode, value) {
 export async function makeHADialog({ stack = '', node = '', onDone } = {}) {
   let cl;
   try { cl = await api.get('/api/cluster'); } catch (e) { toast(e.message, true); return; }
-  if (!cl.state.vip.enabled) { toast('Set up the virtual IP first (Cluster → Virtual IP).', true); return; }
+  if (!cl.state.vip.enabled) { toast('Set up the virtual IP first (Settings → Cluster → Virtual IP).', true); return; }
   if (!cl.holder) { toast('No member holds the virtual IP right now.', true); return; }
   const holderName = cl.members.find((m) => m.nodeId === cl.holder)?.name || cl.holder;
   if (node && node !== cl.holder) {

@@ -44,7 +44,7 @@ function setupSnippets(secret, me) {
       selfSigned ? step('Download this dashboard\'s certificate',
         note('It\'s self-signed, so Claude Code has to be told to trust it. ',
           h('a', { href: '/ca.pem', download: `${name}.pem` }, `Download ${name}.pem`),
-          me?.fingerprint ? [' and check that its fingerprint is ', h('code', me.fingerprint), ' (also under Network → Dashboard access).'] : '.'),
+          me?.fingerprint ? [' and check that its fingerprint is ', h('code', me.fingerprint), ' (also under System → Network → Dashboard access).'] : '.'),
         snippet('Add it to your trusted certificates', `mkdir -p ${certs}\nmv ~/Downloads/${name}.pem ${certs}/\ncat ${certs}/*.pem > ${bundle}`),
         note('The last line rebuilds ', h('code', 'homelab-ca.pem'), ' from every dashboard\'s certificate, so run it again whenever you add or replace one.')) : null,
       selfSigned ? step('Trust them in every terminal',

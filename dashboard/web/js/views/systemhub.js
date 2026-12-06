@@ -2,7 +2,7 @@ import { renderNodeHub } from './nodehub.js';
 import { renderSettings } from './settings.js';
 import { renderNetwork } from './network.js';
 import { renderUsers } from './users.js';
-import { renderLogs } from './logs.js';
+import { renderLogs } from './journal.js';
 import { renderTerminal } from './terminal.js';
 import { renderExport } from './backup.js';
 

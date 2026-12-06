@@ -12,7 +12,7 @@ const list = (items, cls) => items.length ? h('ul.move-notes', items.map((t) => 
 export async function moveStackDialog({ node, stack, onStarted }) {
   let nodes;
   try { nodes = (await mainApi.get('/api/nodes')).filter((n) => n.id !== node.id); } catch (e) { toast(e.message, true); return; }
-  if (!nodes.length) { toast('There\'s no other node to move it to. Pair one under All nodes first.', true); return; }
+  if (!nodes.length) { toast('There\'s no other node to move it to. Pair one under Nodes first.', true); return; }
   const online = nodes.filter((n) => n.online);
   const target = h('select', { 'aria-label': 'Move to' },
     nodes.map((n) => h('option', { value: n.id, disabled: !n.online }, n.online ? n.name : `${n.name} (offline)`)));

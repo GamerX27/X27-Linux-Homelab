@@ -219,7 +219,7 @@ async function refreshNodes() {
     // The update page shows its own reconnect notice while the main node reboots.
     // Don't show connection errors (offline nodes, network issues) as toasts.
     const msg = String(e.message || '');
-    const isConnectionError = !e.status || msg.includes('connect:') || msg.includes('route to host') || msg.includes('connection refused') || msg.includes('no route to host');
+    const isConnectionError = !e.status || msg.includes('connect:') || msg.includes('route to host') || msg.includes('connection refused');
     if (e.status !== 401 && !location.hash.startsWith('#/update') && !isConnectionError) {
       toast(msg, true);
     }

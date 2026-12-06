@@ -39,7 +39,7 @@ func haGuard(o docker.Owner, name string) error {
 	return errHAElsewhere
 }
 
-var errHAElsewhere = errors.New("HA app: it runs on the node that holds the virtual IP, and the dashboard starts it there (Cluster → High-availability apps)")
+var errHAElsewhere = errors.New("HA app: it runs on the node that holds the virtual IP, and the dashboard starts it there (Settings → Cluster → High-availability apps)")
 
 // haActions bring a stack up.
 var haActions = []string{"start", "resume", "restart", "recreate", "apply", "update"}
@@ -426,7 +426,7 @@ func migrateVIP() {
 		log.Printf("cluster: moving the virtual IP's settings over: %v", err)
 		return
 	}
-	log.Printf("cluster: the virtual IP %s is a cluster setting now (Cluster → Virtual IP)", v.Address)
+	log.Printf("cluster: the virtual IP %s is a cluster setting now (Settings → Cluster → Virtual IP)", v.Address)
 }
 
 func errList(errs []string) error {
@@ -897,7 +897,7 @@ func (c *clusterMain) checkApp(r *http.Request, name, node string) (appCheck, er
 	st := cluster.Load()
 	var ch appCheck
 	if !st.VIP.Enabled {
-		return ch, errors.New("set up the virtual IP first (Cluster → Virtual IP)")
+		return ch, errors.New("set up the virtual IP first (Settings → Cluster → Virtual IP)")
 	}
 	_, holder := c.members(st)
 	if holder == "" {
@@ -1161,5 +1161,5 @@ func (c *clusterMain) importShares(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	c.Kick()
-	return fmt.Sprintf("cluster shares %s restored; they're mounted on their nodes in the background (Cluster → Shared storage)", strings.Join(names, ", ")), nil
+	return fmt.Sprintf("cluster shares %s restored; they're mounted on their nodes in the background (Settings → Cluster → Shared storage)", strings.Join(names, ", ")), nil
 }

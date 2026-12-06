@@ -220,7 +220,7 @@ func NewMain(o Options) (http.Handler, error) {
 			m := entry{Public: nodes.Public{ID: standInMainID, Name: o.StandbyFor, Address: vip.Load().MainAddr}, Absent: true}
 			if mainUp(store, fingerprint) {
 				m.Up = true
-				m.Error = fmt.Sprintf("%s is up, but %s holds the virtual IP. Manage %s on its own address, or move the virtual IP back to it under Cluster.", o.StandbyFor, host, o.StandbyFor)
+				m.Error = fmt.Sprintf("%s is up, but %s holds the virtual IP. Manage %s on its own address, or move the virtual IP back to it under Settings → Cluster.", o.StandbyFor, host, o.StandbyFor)
 			} else {
 				m.Error = fmt.Sprintf("%s doesn't answer: it's down, or %s can't reach it. %s holds the virtual IP and shows its dashboard here meanwhile.", o.StandbyFor, host, host)
 			}

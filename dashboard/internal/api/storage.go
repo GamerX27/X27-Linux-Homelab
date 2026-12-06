@@ -14,7 +14,7 @@ type mountBody struct {
 	Password string `json:"password"`
 }
 
-var errClusterShare = errors.New("this is a cluster share: change or remove it on the main node, under Cluster → Shared storage")
+var errClusterShare = errors.New("this is a cluster share: change or remove it on the main node, under Settings → Cluster → Shared storage")
 
 // storageRoutes: NFS and SMB shares mounted on the node.
 func (l *Local) storageRoutes(mux *http.ServeMux) {

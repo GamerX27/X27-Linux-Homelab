@@ -98,9 +98,6 @@ export function showUpdateLog(api, title = 'Update log') {
   });
 }
 
-// Docker's sub-tabs. They share one renderer, which shows the section it's given; the
-// group puts its filter, refresh and New stack next to the sub-tab pills (ctx.tools).
-export const renderDockerApps = (el, ctx) => renderDocker(el, ctx, 'Apps');
 // One node's stacks on the Docker page, which lists every node. view: { filter (a shared filter
 // input), onlyUpdates () → bool, hideStandby (leave out HA copies that run elsewhere),
 // onCount (shown, total) }. Compact: the update strip shows only when there's something to act
@@ -335,7 +332,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
       visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
         : h('div.card.empty', stacks.length || cs.length
           ? (!filter.value.trim() && !view?.onlyUpdates?.() && !groups.some(shown) ? 'Its apps are HA copies that run on the node holding the virtual IP.' : 'Nothing matches the filter.')
-          : compact ? 'No stacks on this node yet. Use Compose… or Install app above.'
+          : compact ? 'No stacks on this node yet. Use Custom compose… or Install app above.'
             : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
       compact ? null : h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
   }
