@@ -78,13 +78,13 @@ channel stable --reboot    # switch and reboot right away
 ```
 
 The dashboard does the same on a node's **Updates** page, or for several nodes at once from
-**All nodes → Switch channel…**. The switch applies after the reboot. Your data, containers and
+**Nodes → Switch channel…**. The switch applies after the reboot. Your data, containers and
 settings stay; only the OS changes. To undo it, roll back (`sudo rpm-ostree rollback` or **Roll back** in the dashboard)
 before the next update.
 
 **Fedora 44 is end of life.** `stable` moved to Fedora 45, and the `:44` images get no more
 updates. A machine still on 44 says so in `channel` and on its **Updates** page (and gets an
-**end of life** badge on **All nodes**). Move it with `channel stable` or **Move to Fedora 45**,
+**end of life** badge on **Nodes**). Move it with `channel stable` or **Move to Fedora 45**,
 then reboot.
 
 <details>
@@ -132,6 +132,14 @@ autoupdate off
 Times can be 24-hour (`04:00`) or 12-hour (`4am`, `3:30 PM`). If the machine is off at the
 scheduled time, the check runs at the next boot. After the reboot, the machine checks that it
 came up on the new image.
+
+If an update doesn't boot — the machine freezes and its hardware watchdog resets it after
+2 minutes, or someone power-cycles it — the next boot goes back to the previous image by
+itself. The update is reported as failed (a Gotify message too), the previous image becomes
+the default again, and the build that didn't boot is skipped; the next build installs as
+usual. This covers updates run by the schedule, `autoupdate` and the dashboard, not a
+hand-run `rpm-ostree upgrade` and reboot. A machine without a hardware watchdog (most VMs)
+stays frozen until it's reset by hand; the fallback then applies all the same.
 
 ### Gotify messages
 
@@ -282,7 +290,9 @@ always wins, so links and reloads land where they point.
   [high-availability apps](#high-availability-apps) that run wherever the virtual IP is),
   **Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
   node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
-  worked), and **Account** (picture, theme, logging out).
+  worked), and **Account** (picture, theme, logging out). Your sidebar picture comes from
+  [Gravatar](https://gravatar.com): click your name (opens **Settings → Account**) and pick
+  **Change…**. Only a hash of your email is stored.
 
 **For each node:** the page holds **Overview** (CPU, memory, disks, network, temperatures,
 uptime, OS version) and **Updates** (the current OS image, an available update, the last
@@ -407,9 +417,6 @@ removed and the app is started again where it was. The old copy is left stopped 
 **moved to …**. Remove it once the new one works, or tick **Delete it … once it runs** to have
 it removed for you. A move in progress is lost if the main node's dashboard restarts.
 
-Your sidebar picture comes from [Gravatar](https://gravatar.com): click your name and enter
-your email. Only a hash of it is stored.
-
 ### Apps (compose stacks)
 
 An app is a folder in `~/docker/<name>/` with a `compose.yml`, the same folders
@@ -435,7 +442,7 @@ places.
   - Installing shows each step live: the image downloads with a progress bar, starting the
     containers, and checking that they stay up, with the log in the same dialog. Hiding it
     doesn't stop anything; the app's row keeps showing the progress.
-  - **Compose…** on the Docker page is the plain editor: write or paste your own `compose.yml`
+  - **Custom compose…** on the Docker page is the plain editor: write or paste your own `compose.yml`
     and pick the node it goes on.
 - **Saving** checks the file with `docker compose config` first and keeps the old version as
   `compose.yml.bak`.
@@ -584,7 +591,7 @@ below with the server's name, address and token filled in.
 has to trust it first:
 
 1. Download the certificate from the Integrations page (or `https://<main>:9090/ca.pem`), check
-   its fingerprint against Network → Dashboard access, and add it to one bundle that holds
+   its fingerprint against System → Network → Dashboard access, and add it to one bundle that holds
    every dashboard's certificate. Run the `cat` again whenever you add or replace a certificate:
    ```sh
    mkdir -p ~/.config/homelab/certs
