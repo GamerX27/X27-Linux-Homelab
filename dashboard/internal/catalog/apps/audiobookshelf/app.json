@@ -1,0 +1,28 @@
+{
+  "name": "Audiobookshelf",
+  "category": "Media",
+  "description": "Audiobook and podcast server with apps for your phone, progress sync and automatic podcast downloads.",
+  "website": "https://www.audiobookshelf.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "13378"
+    },
+    {
+      "id": "audiobooks",
+      "label": "Audiobooks folder",
+      "kind": "folder",
+      "default": "./audiobooks"
+    },
+    {
+      "id": "podcasts",
+      "label": "Podcasts folder",
+      "kind": "folder",
+      "default": "./podcasts"
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open Audiobookshelf and create the root user. Add libraries pointing at /audiobooks and /podcasts."
+}

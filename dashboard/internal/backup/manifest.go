@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -46,7 +47,7 @@ type ManifestApp struct {
 
 type DashboardPart struct {
 	Port    int               `json:"port,omitempty"`
-	Presets string            `json:"presets,omitempty"`
+	Presets string            `json:"presets,omitempty"` // older exports: the compose presets repository, no longer used
 	Backups *Config           `json:"backups,omitempty"`
 	Nodes   []nodes.Node      `json:"nodes,omitempty"`  // main node only, with their tokens
 	Tokens  []apitokens.Token `json:"tokens,omitempty"` // main node only, with their hashes
@@ -54,6 +55,11 @@ type DashboardPart struct {
 
 type SharesPart struct {
 	Mounts []storage.Share `json:"mounts"`
+	// The main node's cluster shares (Cluster → Shared storage), with their passwords. They
+	// go back into the cluster settings, which mount them on the nodes again.
+	Cluster json.RawMessage `json:"cluster,omitempty"`
+	// ClusterNames are their names, for the import preview.
+	ClusterNames []string `json:"clusterNames,omitempty"`
 }
 
 type UpdatesPart struct {
@@ -137,9 +143,12 @@ func (p Parts) String() string {
 type ServerHooks struct {
 	Nodes   *nodes.Store     // the main node's paired nodes; nil on a paired node
 	Tokens  *apitokens.Store // the main node's API tokens; nil on a paired node
-	Restart func()           // restarts the dashboard after the port or presets changed; nil in --dev
+	Restart func()           // restarts the dashboard after the port changed; nil in --dev
 	Changed func()           // drops cached settings after the updates part was applied
 	Dev     bool             // --dev: the port is never changed
+	// The main node's cluster shares: export them, and import them into the cluster settings.
+	ClusterExport func() (json.RawMessage, []string)
+	ClusterImport func(json.RawMessage) (string, error)
 }
 
 // collect fills the server parts asked for from the same getters the UI uses. A part
@@ -150,9 +159,6 @@ func (m *Manager) collect(o docker.Owner, p Parts) Manifest {
 		d := &DashboardPart{}
 		if cfg, err := config.Load(); err == nil {
 			d.Port = cfg.Port
-			if cfg.Mode == config.ModeMain {
-				d.Presets = cfg.Presets
-			}
 		} else {
 			log.Printf("export: reading the dashboard settings: %v", err)
 		}
@@ -167,7 +173,12 @@ func (m *Manager) collect(o docker.Owner, p Parts) Manifest {
 		man.Dashboard = d
 	}
 	if p.Shares {
-		man.Shares = &SharesPart{Mounts: storage.Export()}
+		// Cluster shares come from the cluster settings, not from this node's units.
+		sh := &SharesPart{Mounts: slices.DeleteFunc(storage.Export(), func(s storage.Share) bool { return s.Cluster })}
+		if m.Server.ClusterExport != nil {
+			sh.Cluster, sh.ClusterNames = m.Server.ClusterExport()
+		}
+		man.Shares = sh
 	}
 	if p.Updates {
 		all := features.Get()
@@ -235,9 +246,6 @@ func (man Manifest) Details() map[string]string {
 		if d.Port != 0 {
 			s = append(s, fmt.Sprintf("port %d", d.Port))
 		}
-		if d.Presets != "" && d.Presets != config.DefaultPresetsRepo {
-			s = append(s, "own presets")
-		}
 		if d.Backups != nil {
 			if d.Backups.scheduled() {
 				s = append(s, d.Backups.Freq+" backups of "+plural(len(d.Backups.Apps), "app"))
@@ -257,6 +265,9 @@ func (man Manifest) Details() map[string]string {
 		var s []string
 		for _, m := range sh.Mounts {
 			s = append(s, m.Name+" ("+strings.ToUpper(m.Type)+")")
+		}
+		for _, n := range sh.ClusterNames {
+			s = append(s, n+" (cluster share)")
 		}
 		if len(s) == 0 {
 			s = []string{"none"}
@@ -367,7 +378,20 @@ func (m *Manager) importShares(sh *SharesPart) error {
 		have[x.Name] = true
 	}
 	var failed []string
+	if len(sh.Cluster) > 0 {
+		if m.Server.ClusterImport == nil {
+			m.logf("shares: the cluster shares (%s) are only taken by a main node", strings.Join(sh.ClusterNames, ", "))
+		} else if out, err := m.Server.ClusterImport(sh.Cluster); err != nil {
+			m.logf("shares: cluster shares: %v", err)
+			failed = append(failed, "cluster shares")
+		} else {
+			m.logf("shares: %s", out)
+		}
+	}
 	for _, s := range sh.Mounts {
+		if s.Cluster {
+			continue // the cluster settings mount it again
+		}
 		verb := "added"
 		if have[s.Name] {
 			verb = "changed"
@@ -386,7 +410,7 @@ func (m *Manager) importShares(sh *SharesPart) error {
 	return nil
 }
 
-// importDashboard sets the presets, the backup settings, and merges in the paired nodes
+// importDashboard sets the backup settings, and merges in the paired nodes
 // and API tokens. It returns the exported port when it differs from this one, for the
 // caller to move to last; restart is true when the dashboard must restart to load it all.
 func (m *Manager) importDashboard(o docker.Owner, d *DashboardPart) (port int, restart bool, err error) {
@@ -399,14 +423,6 @@ func (m *Manager) importDashboard(o docker.Owner, d *DashboardPart) (port int, r
 	cfg, cerr := config.Load()
 	if cerr != nil {
 		return 0, false, cerr
-	}
-	if d.Presets != "" && cfg.Mode == config.ModeMain && d.Presets != cfg.Presets {
-		if err := config.SetPresets(d.Presets); err != nil {
-			fail("presets", err)
-		} else {
-			m.logf("dashboard: presets repository set to %s", d.Presets)
-			restart = !dev
-		}
 	}
 	if d.Backups != nil {
 		if err := m.Save(o, *d.Backups); err != nil {
@@ -448,7 +464,7 @@ func (m *Manager) importDashboard(o docker.Owner, d *DashboardPart) (port int, r
 
 // importNetwork sets the hostname, time zone and NTP, and the IPv4 settings of the first
 // matching connection that differs. That one goes through network.Apply, so it's undone
-// unless kept under System → Settings within two minutes; waiting is true then.
+// unless kept under the Network tab within two minutes; waiting is true then.
 func (m *Manager) importNetwork(n *NetworkPart) (waiting bool, err error) {
 	var failed []string
 	fail := func(what string, err error) {
@@ -507,7 +523,7 @@ func (m *Manager) importNetwork(n *NetworkPart) (waiting bool, err error) {
 			continue
 		}
 		waiting = true
-		m.logf("network: %s set to %s; it's undone in 2 minutes unless kept under System → Settings", c.Name, describeConn(next))
+		m.logf("network: %s set to %s; it's undone in 2 minutes unless kept on the Network tab", c.Name, describeConn(next))
 	}
 	if len(failed) > 0 {
 		err = errors.New(strings.Join(failed, ", ") + " failed")

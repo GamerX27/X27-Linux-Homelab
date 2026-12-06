@@ -1,5 +1,4 @@
 import { h, clear, modal, toast, codeArea, showLiveLog } from '../ui.js';
-import * as mainAPI from '../api.js';
 
 const BLANK = `services:
   app:
@@ -20,6 +19,7 @@ export const projectName = (s) => s.toLowerCase().replace(/[^a-z0-9_-]/g, '').re
 // Per action: while running, when done, and as a menu label.
 export const STACK_ACTION = {
   start: { ing: 'Starting', done: 'started', label: 'Start' },
+  install: { ing: 'Installing', done: 'installed', label: 'Install' },
   resume: { ing: 'Starting', done: 'started', label: 'Start' },
   stop: { ing: 'Stopping', done: 'stopped', label: 'Stop' },
   restart: { ing: 'Restarting', done: 'restarted', label: 'Restart' },
@@ -32,7 +32,8 @@ const actionOf = (j) => STACK_ACTION[j.action] || { ing: 'Working', done: 'done'
 export const stackJobRunning = (j) => !!j && !j.finishedAt;
 
 // "Starting…" / "Checking containers…" while a job runs.
-export const stackJobLine = (j) => j.phase === 'checking' ? 'Checking containers…' : `${actionOf(j).ing}…`;
+export const stackJobLine = (j) => j.phase === 'checking' ? 'Checking containers…'
+  : j.phase === 'pulling' ? 'Downloading images…' : j.phase === 'starting' ? 'Starting containers…' : `${actionOf(j).ing}…`;
 
 // How a finished job ended, as one sentence.
 export function stackJobResult(j) {
@@ -69,7 +70,6 @@ export async function openStackEditor({ api, root, name, onDone }) {
   }
 
   const err = h('pre.output.error-output.hidden');
-  const note = h('div.notice.warn.hidden', { style: { whiteSpace: 'pre-wrap' } });
   const compose = codeArea(files.compose, 20);
   const env = codeArea(files.env || '', 5);
   // What's saved; the dialog asks before closing with anything else in the editors.
@@ -82,42 +82,35 @@ export async function openStackEditor({ api, root, name, onDone }) {
   nameInput.addEventListener('input', showPath);
   showPath();
 
-  // Presets from the Codeberg repository, loaded by the main node.
-  const presetSel = h('select', h('option', { value: '' }, 'Blank'));
-  const presetInfo = h('span.faint', { style: { fontSize: '12px' } }, 'Loading presets…');
-  if (create) {
-    mainAPI.get('/api/presets').then((r) => {
-      presetSel.append(...r.presets.map((p) => h('option', { value: p.name }, p.name + (p.hasNote ? ' (has notes)' : ''))));
-      clear(presetInfo, 'From ', h('a', { href: r.source, target: '_blank', rel: 'noopener' }, r.source.replace(/^https:\/\//, '')));
-    }).catch((e) => { presetInfo.textContent = `Presets unavailable: ${e.message}`; });
-    presetSel.addEventListener('change', async () => {
-      note.classList.add('hidden');
-      if (!presetSel.value) { compose.value = BLANK; return; }
-      presetSel.disabled = true;
-      try {
-        const f = await mainAPI.get(`/api/presets/${encodeURIComponent(presetSel.value)}`);
-        compose.value = f.compose;
-        if (!nameInput.value || nameInput.dataset.auto === '1') {
-          nameInput.value = projectName(f.name);
-          nameInput.dataset.auto = '1';
-          showPath();
-        }
-        if (f.note?.trim()) {
-          note.textContent = `Notes for ${f.name}:\n${f.note.trim()}`;
-          note.classList.remove('hidden');
-        }
-      } catch (e) { toast(e.message, true); }
-      presetSel.disabled = false;
-    });
-    nameInput.addEventListener('input', () => { nameInput.dataset.auto = ''; });
-  }
+  // Shares mounted on this node: one line puts the same /var/mnt/<name> path on any node that
+  // has the share (every node, for a cluster share).
+  const shareSel = h('select', { 'aria-label': 'Insert share path', style: { width: 'auto' } }, h('option', { value: '' }, 'Insert share path…'));
+  api.get('/storage/mounts').then((r) => {
+    const ms = r.mounts || [];
+    if (!ms.length) { shareSel.replaceChildren(h('option', { value: '' }, 'No network shares on this node')); shareSel.disabled = true; return; }
+    shareSel.append(...ms.map((m) => h('option', { value: m.name }, `${m.name}${m.cluster ? ' (cluster share)' : ''} · ${m.mountPoint}`)));
+  }).catch(() => { shareSel.classList.add('hidden'); });
+  shareSel.addEventListener('change', () => {
+    const name = shareSel.value;
+    shareSel.value = '';
+    if (!name) return;
+    // At the start of the cursor's line, indented like it, as a volumes entry.
+    const v = compose.value;
+    const at = compose.selectionStart;
+    const lineStart = v.lastIndexOf('\n', at - 1) + 1;
+    const line = v.slice(lineStart, v.indexOf('\n', at) < 0 ? v.length : v.indexOf('\n', at));
+    const indent = (line.match(/^\s*/) || [''])[0];
+    const text = `- /var/mnt/${name}:/${name}`;
+    if (line.trim() === '') compose.setRangeText(indent + text, lineStart, lineStart + line.length, 'end');
+    else compose.setRangeText(`\n${indent}${text}`, lineStart + line.length, lineStart + line.length, 'end');
+    compose.focus();
+  });
 
   const body = h('div.stack', { 'data-wide': '1' },
     create ? h('div.form-grid',
-      h('label.field', 'Start from preset', presetSel, presetInfo),
       h('label.field', 'Name', nameInput, pathHint)) : h('div.faint.mono', files.file),
-    note,
-    h('label.field', create ? 'compose.yml' : files.file.split('/').pop(), compose),
+    h('div.row', { style: { justifyContent: 'space-between' } }, h('span.muted', create ? 'compose.yml' : files.file.split('/').pop()), shareSel),
+    (compose.setAttribute('aria-label', 'compose.yml'), compose),
     envBox,
     h('p.faint', { style: { margin: 0, fontSize: '12.5px' } },
       'Checked with ', h('code', 'docker compose config'), ' before saving. Relative paths like ',

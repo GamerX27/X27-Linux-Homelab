@@ -1,0 +1,34 @@
+{
+  "name": "Jellyfin",
+  "category": "Media",
+  "description": "Stream your movies, shows and music to every device. Free and open source, with hardware transcoding set up for you.",
+  "website": "https://jellyfin.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8096"
+    },
+    {
+      "id": "media",
+      "label": "Media folder",
+      "kind": "folder",
+      "default": "./media",
+      "help": "Your movies, shows and music. Pick a network share to use files on a NAS. Jellyfin sees it as /media."
+    }
+  ],
+  "webPort": "port",
+  "gpu": {
+    "use": "Hardware transcoding: converts video on the fly for devices that can't play it, without loading the CPU.",
+    "vendors": [
+      "intel",
+      "amd",
+      "nvidia"
+    ]
+  },
+  "dirs": [
+    "config"
+  ],
+  "notes": "Open Jellyfin and follow the setup wizard. When you add a library, your media is under /media.[[if .GPU]]\n\nHardware transcoding is already turned on: [[.GPU.Name]] with [[if eq .GPU.Vendor \"intel\"]]Intel QuickSync, and full HDR tone mapping through Intel's OpenCL add-on (the first start takes a minute longer while it installs)[[else if eq .GPU.Vendor \"amd\"]]VA-API. HDR tone mapping is off, since AMD needs ROCm OpenCL, which the image doesn't have: HDR videos look washed out when transcoded for SDR screens[[else]]NVIDIA NVENC and CUDA HDR tone mapping[[end]]. Fine-tune it under Dashboard → Playback → Transcoding (for example, turn on AV1 decoding if your GPU supports it).[[end]]"
+}

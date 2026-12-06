@@ -231,9 +231,7 @@ func (c *Checker) Status() Status {
 		st = Status{Supported: true, Error: "rpm-ostree status failed: " + out}
 	}
 	st.BootID = BootID()
-	active, _ := run.Cmd(5*time.Second, "systemctl", "show", "-p", "ActiveState", "--value",
-		"autoupdate.service", "autoupdate-stage.service", "autoupdate-apply.service", "autoupdate-verify.service")
-	unitActive := AnyActive(active)
+	unitActive := unitsActive()
 	st.Job = ReadJob(st.BootID, unitActive)
 	st.Updating = unitActive || st.Job.Running()
 	if st.Job.Running() {
@@ -247,6 +245,14 @@ func (c *Checker) Status() Status {
 		st.Check.Available = false
 	}
 	return st
+}
+
+// unitsActive reports whether an autoupdate unit is running right now. Only then is a job
+// that says it's downloading really downloading; see adjustJob.
+func unitsActive() bool {
+	out, _ := run.Cmd(5*time.Second, "systemctl", "show", "-p", "ActiveState", "--value",
+		"autoupdate.service", "autoupdate-stage.service", "autoupdate-apply.service", "autoupdate-verify.service")
+	return AnyActive(out)
 }
 
 // AnyActive reports whether any line of `systemctl show -p ActiveState --value` output is
@@ -441,7 +447,9 @@ func Stage() error {
 	if Fake {
 		return fakeStage(false)
 	}
-	if j := ReadJob(BootID(), false); j.Running() && j.Phase != PhaseVerifying {
+	// Read the job with the units' real state: with unitActive false a job that's downloading
+	// reads as failed, and this guard would never fire.
+	if j := ReadJob(BootID(), unitsActive()); j.Running() && j.Phase != PhaseVerifying {
 		return errors.New("an update is already running")
 	}
 	return startUnit("autoupdate-stage.service")
@@ -473,6 +481,9 @@ func Cancel() error {
 
 // Rollback makes the previous deployment the default and reboots into it.
 func Rollback() error {
+	if Fake {
+		return fakeRollback()
+	}
 	if !Supported() {
 		return errors.New("not an rpm-ostree system")
 	}

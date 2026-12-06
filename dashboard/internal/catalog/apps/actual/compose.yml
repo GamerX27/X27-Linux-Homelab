@@ -1,0 +1,9 @@
+services:
+  actual:
+    image: actualbudget/actual-server:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:5006"
+    volumes:
+      - ./data:/data

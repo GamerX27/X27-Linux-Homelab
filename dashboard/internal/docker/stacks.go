@@ -58,15 +58,49 @@ func LookupOwner(username string) (Owner, error) {
 func (o Owner) Root() string { return filepath.Join(o.Home, "docker") }
 
 type Stack struct {
-	Name       string   `json:"name"`
-	Dir        string   `json:"dir"`
-	File       string   `json:"file"`
-	InRoot     bool     `json:"inRoot"` // in ~/docker, so the UI may edit it
-	FilesExist bool     `json:"filesExist"`
-	Running    int      `json:"running"`
-	Total      int      `json:"total"`
-	Containers []string `json:"containers"`
-	Ports      []Port   `json:"ports"`
+	Name       string    `json:"name"`
+	Dir        string    `json:"dir"`
+	File       string    `json:"file"`
+	InRoot     bool      `json:"inRoot"` // in ~/docker, so the UI may edit it
+	FilesExist bool      `json:"filesExist"`
+	Running    int       `json:"running"`
+	Total      int       `json:"total"`
+	Containers []string  `json:"containers"`
+	Ports      []Port    `json:"ports"`
+	MovedTo    string    `json:"movedTo,omitempty"` // moved to this node; this copy is left stopped
+	HA         *HAMarker `json:"ha,omitempty"`      // a high-availability app (see ha.go)
+	App        string    `json:"app,omitempty"`     // the catalog app it was installed from (AppFile)
+
+	// What the cluster watcher says this HA app is doing here (filled in by the API, not read
+	// from the folder): starting, running, waiting for another member's lock, …
+	HAState     string `json:"haState,omitempty"`
+	HADetail    string `json:"haDetail,omitempty"`
+	HALock      string `json:"haLock,omitempty"`
+	HAReplicaAt int64  `json:"haReplicaAt,omitempty"` // when the copy here was taken
+}
+
+// AppFile in a stack folder names the catalog app it was installed from (internal/catalog).
+const AppFile = ".x27-app"
+
+func appOf(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, AppFile))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(b), "\n")
+	return strings.TrimSpace(first)
+}
+
+// MovedFile marks a stack folder that was moved to another node: its first line is that node.
+const MovedFile = ".moved-to"
+
+func movedTo(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, MovedFile))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(b), "\n")
+	return strings.TrimSpace(first)
 }
 
 func findComposeFile(dir string) string {
@@ -97,7 +131,7 @@ func ListStacks(o Owner, cs []Container) []Stack {
 		if !ValidStackName(name) || byName[name] != nil {
 			continue
 		}
-		byName[name] = &Stack{Name: name, Dir: dir, File: f, InRoot: true, FilesExist: true}
+		byName[name] = &Stack{Name: name, Dir: dir, File: f, InRoot: true, FilesExist: true, MovedTo: movedTo(dir), HA: ReadHA(dir), App: appOf(dir)}
 	}
 	for _, p := range Projects(cs) {
 		s := byName[p.Name]
@@ -188,17 +222,26 @@ func SaveStack(o Owner, name, compose, env string, create bool) (string, error) 
 		}
 	}
 
-	// Validate from temp files, resolving relative paths against the real folder.
+	// Validate in a temporary project folder holding the new compose.yml and .env, so files
+	// the compose file reads (env_file: .env) are the ones being saved, also for a new stack
+	// whose folder doesn't exist yet. The rest of an existing folder is linked in.
 	tmp, err := os.MkdirTemp("", "dashboard-stack-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	tc := filepath.Join(tmp, "compose.yml")
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if n := e.Name(); n != filepath.Base(file) && n != ".env" {
+				os.Symlink(filepath.Join(dir, n), filepath.Join(tmp, n))
+			}
+		}
+	}
+	tc := filepath.Join(tmp, filepath.Base(file))
 	if err := os.WriteFile(tc, []byte(compose), 0o600); err != nil {
 		return "", err
 	}
-	args := []string{"compose", "-p", name, "--project-directory", dir, "-f", tc}
+	args := []string{"compose", "-p", name, "--project-directory", tmp, "-f", tc}
 	if env != "" {
 		te := filepath.Join(tmp, ".env")
 		if err := os.WriteFile(te, []byte(env), 0o600); err != nil {
@@ -207,7 +250,8 @@ func SaveStack(o Owner, name, compose, env string, create bool) (string, error) 
 		args = append(args, "--env-file", te)
 	}
 	if out, err := run.Cmd(30*time.Second, "docker", append(args, "config", "-q")...); err != nil {
-		return out, fmt.Errorf("the compose file isn't valid:\n%s", strings.ReplaceAll(err.Error(), tc, filepath.Base(file)))
+		msg := strings.ReplaceAll(err.Error(), tc, filepath.Base(file))
+		return out, fmt.Errorf("the compose file isn't valid:\n%s", strings.ReplaceAll(msg, tmp, dir))
 	}
 
 	if err := ensureDir(o, o.Root()); err != nil {
@@ -235,6 +279,64 @@ func SaveStack(o Owner, name, compose, env string, create bool) (string, error) 
 		os.Remove(envPath)
 	}
 	return "Saved " + file, nil
+}
+
+// SeedStack adds what a catalog app needs before its first start: folders owned by the
+// user (so containers that run as the user can write to them; Docker would make them
+// root's) and starter files. Paths are relative to the stack folder, and anything that's
+// already there is left alone.
+func SeedStack(o Owner, name, app string, dirs []string, files map[string]string) error {
+	dir, err := StackDir(o, name)
+	if err != nil {
+		return err
+	}
+	inside := func(rel string) (string, error) {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if rel == "" || filepath.IsAbs(rel) || !strings.HasPrefix(p, dir+string(filepath.Separator)) {
+			return "", fmt.Errorf("bad path %q", rel)
+		}
+		return p, nil
+	}
+	mkdirs := func(p string) error {
+		var todo []string
+		for d := p; d != dir && strings.HasPrefix(d, dir); d = filepath.Dir(d) {
+			todo = append(todo, d)
+		}
+		for i := len(todo) - 1; i >= 0; i-- {
+			if err := ensureDir(o, todo[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, d := range dirs {
+		p, err := inside(d)
+		if err != nil {
+			return err
+		}
+		if err := mkdirs(p); err != nil {
+			return err
+		}
+	}
+	for rel, data := range files {
+		p, err := inside(rel)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(p); err == nil {
+			continue
+		}
+		if err := mkdirs(filepath.Dir(p)); err != nil {
+			return err
+		}
+		if err := writeOwned(o, p, []byte(data), 0o644); err != nil {
+			return err
+		}
+	}
+	if app != "" {
+		return writeOwned(o, filepath.Join(dir, AppFile), []byte(app+"\n"), 0o644)
+	}
+	return nil
 }
 
 func ensureDir(o Owner, dir string) error {
@@ -289,6 +391,10 @@ func (c *Client) stackProject(o Owner, name string, needsFiles bool) (Project, e
 	p := Project{Name: s.Name, Dir: s.Dir, FilesExist: true}
 	if s.File != "" {
 		p.Files = []string{s.File}
+		// An HA app's override (restart policy, ports on the virtual IP) comes with it.
+		if ov := filepath.Join(s.Dir, HAOverride); s.InRoot && exists(ov) {
+			p.Files = append(p.Files, ov)
+		}
 	}
 	return p, nil
 }
@@ -298,12 +404,18 @@ func stackSteps(action string) ([][]string, error) {
 	switch action {
 	case "start":
 		return [][]string{{"up", "-d"}}, nil
+	case "install": // a catalog app's first start: see StackJobs.install
+		return [][]string{{"pull"}, {"up", "-d"}}, nil
 	case "stop":
 		return [][]string{{"stop"}}, nil
 	case "resume": // start the stopped containers as they are, without recreating them
 		return [][]string{{"start"}}, nil
 	case "restart":
 		return [][]string{{"restart"}}, nil
+	case "pause": // freeze the containers for a consistent copy (replicated HA apps)
+		return [][]string{{"pause"}}, nil
+	case "unpause":
+		return [][]string{{"unpause"}}, nil
 	case "remove":
 		return [][]string{{"down"}}, nil
 	case "recreate":
@@ -317,7 +429,7 @@ func stackSteps(action string) ([][]string, error) {
 // actionNeedsFiles: projects from files that aren't on this host can only be
 // stopped/restarted/removed.
 func actionNeedsFiles(action string) bool {
-	return action == "start" || action == "recreate" || action == "apply" || action == "resume"
+	return action == "start" || action == "install" || action == "recreate" || action == "apply" || action == "resume"
 }
 
 // StackAction runs start/stop/resume/restart/recreate/remove on a stack and waits for it.

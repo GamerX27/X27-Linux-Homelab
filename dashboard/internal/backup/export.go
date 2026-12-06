@@ -175,7 +175,7 @@ func readmeText(t time.Time, man Manifest) string {
 	}
 	var parts []string
 	if man.Dashboard != nil {
-		parts = append(parts, "dashboard settings (port, presets, backup schedule, paired nodes, API tokens)")
+		parts = append(parts, "dashboard settings (port, backup schedule, paired nodes, API tokens)")
 	}
 	if man.Shares != nil {
 		parts = append(parts, "network shares")
@@ -201,7 +201,7 @@ THIS FILE HOLDS SECRETS: the apps' .env files, and in server.json the SMB passwo
 the Gotify token and the paired nodes' tokens. Keep it somewhere safe.
 
 To restore everything, open the dashboard on the new server and use
-Backup → Export & import → Import.
+System → Export & import → Import.
 
 To restore the apps by hand, unpack docker/ into your home folder and start each app:
 

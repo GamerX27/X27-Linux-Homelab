@@ -1,37 +1,49 @@
-import { h, clear, icon, toast, modal, autoPending, nextRun } from './ui.js';
+import { h, clear, icon, toast, modal, autoPending, menu, confirmAction } from './ui.js';
 import * as api from './api.js';
-import { renderFleet, addNodeDialog } from './views/fleet.js';
+import { renderHome } from './views/home.js';
+import { renderDockerHub } from './views/dockerhub.js';
+import { renderCatalog } from './views/catalog.js';
+import { renderNodes, nodeState } from './views/fleet.js';
+import { renderUpdatesHub } from './views/updatehub.js';
+import { renderFilesHub } from './views/fileshub.js';
+import { renderSystemHub } from './views/systemhub.js';
+import { renderPrefs } from './views/prefs.js';
 import { renderOverview } from './views/overview.js';
 import { renderUpdates } from './views/updates.js';
-import { renderDocker } from './views/docker.js';
-import { renderTerminal } from './views/terminal.js';
-import { renderFiles } from './views/files.js';
-import { renderStorage } from './views/storage.js';
-import { renderFeatures } from './views/features.js';
-import { renderSettings } from './views/settings.js';
 import { renderRollout } from './views/rollout.js';
-import { renderUsers } from './views/users.js';
-import { renderLogs } from './views/logs.js';
-import { renderIntegrations } from './views/integrations.js';
-import { renderBackups, renderExport } from './views/backup.js';
-import { renderGroup } from './views/group.js';
 
+// The node page: the machine itself. Everything else lives in a hub in the sidebar, and the
+// shortcut row under the title leads there with this node picked.
 const TABS = [
   ['overview', 'Overview', renderOverview],
   ['updates', 'Updates', renderUpdates],
-  ['docker', 'Docker', renderDocker],
-  ['files', 'Files', renderGroup([['files', 'Files', renderFiles], ['shares', 'Network shares', renderStorage]])],
-  ['backup', 'Backup', renderGroup([['backups', 'Backups', renderBackups], ['export', 'Export & import', renderExport]])],
-  ['terminal', 'Terminal', renderTerminal],
-  ['system', 'System', renderGroup([['settings', 'Settings', renderSettings], ['users', 'Users', renderUsers],
-    ['features', 'Features', renderFeatures], ['logs', 'Logs', renderLogs]])],
 ];
 
-// Tabs that became sub-tabs, so old links and bookmarks still land in the right place.
-const ALIASES = { storage: 'files/shares', logs: 'system/logs', users: 'system/users', features: 'system/features', settings: 'system/settings' };
+// Node tabs that moved to the sidebar hubs, so old links and bookmarks still land there. Keys
+// are a tab or tab/sub-tab; the node becomes ?node=<id> on the way, so root, path and unit
+// survive. '#/settings/changes' is the Activity page, filtered to the node.
+const ALIASES = {
+  docker: '#/docker', 'docker/apps': '#/docker', 'docker/backups': '#/docker/backups', 'docker/images': '#/docker/images',
+  'docker/volumes': '#/docker/volumes', 'docker/settings': '#/docker/engine',
+  files: '#/files', 'files/files': '#/files', 'files/shares': '#/files/shares', storage: '#/files/shares',
+  network: '#/system/network', system: '#/system', 'system/general': '#/system', 'system/settings': '#/system',
+  settings: '#/system', 'system/users': '#/system/users', users: '#/system/users', 'system/logs': '#/system/logs', logs: '#/system/logs',
+  'system/export': '#/system/export', 'backup/export': '#/system/export', terminal: '#/system/terminal',
+  backup: '#/docker/backups', 'backup/backups': '#/docker/backups',
+  features: 'updates', 'system/features': 'updates',
+  activity: '#/settings/changes', 'system/activity': '#/settings/changes',
+};
+
+// Pages that changed address, so old links and bookmarks still land on them: #/apps is the
+// Docker page, Cluster, Integrations and Activity live under Settings, and the old Storage
+// hub's sections moved to Docker → Backups and Files → Network shares.
+const MOVED = [['#/apps', '#/docker'], ['#/cluster', '#/settings/cluster'],
+  ['#/integrations', '#/settings/integrations'], ['#/activity', '#/settings/changes'],
+  ['#/storage/shares', '#/files/shares'], ['#/storage/backups', '#/docker/backups'], ['#/storage', '#/docker/backups']];
 
 const root = document.getElementById('root');
-const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null };
+const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null,
+  hold: { login: false, nodes: false } };
 
 // Theme: auto (OS), light or dark. Kept per browser; storage may be unavailable.
 function applyTheme(t) {
@@ -41,7 +53,18 @@ function applyTheme(t) {
 function savedTheme() { try { return localStorage.getItem('theme') || 'auto'; } catch { return 'auto'; } }
 applyTheme(savedTheme());
 
-api.setUnauthorizedHandler(() => { if (state.me) { state.me = null; showLogin(); } });
+// The update page asks the app to sit out the main node's reboot: a member holding the
+// virtual IP answers without knowing the session (login) or the update (node list), and
+// neither may take the page over until the main node is back.
+function setHold(login, nodes) {
+  state.hold.login = !!login;
+  state.hold.nodes = !!nodes;
+}
+
+api.setUnauthorizedHandler(() => {
+  if (state.hold.login) return; // the update page is waiting out the main node's reboot
+  if (state.me) { state.me = null; showLogin(); }
+});
 
 async function boot() {
   try {
@@ -91,23 +114,23 @@ let shell;
 function showApp() {
   const nav = h('nav.side-nodes');
   const main = h('main.main');
-  const themeSel = h('select', { 'aria-label': 'Theme', style: { width: 'auto', padding: '2px 6px' },
-    onchange: () => { try { localStorage.setItem('theme', themeSel.value); } catch {} applyTheme(themeSel.value); } },
-    ['auto', 'light', 'dark'].map((t) => h('option', { value: t }, t[0].toUpperCase() + t.slice(1))));
-  themeSel.value = savedTheme();
   const app = h('div.app',
     h('aside.sidebar',
       h('div.brand', icon('server', 22), 'Homelab'),
-      h('a.side-link', { href: '#/', 'data-route': 'fleet' }, icon('grid', 16), h('span.name', 'All nodes')),
-      h('a.side-link', { href: '#/integrations', 'data-route': 'integrations' }, icon('plug', 16), h('span.name', 'Integrations')),
+      h('div.side-label', 'Global'),
+      h('a.side-link', { href: '#/', 'data-route': 'home' }, icon('home', 16), h('span.name', 'Home')),
+      h('a.side-link', { href: '#/nodes', 'data-route': 'nodes' }, icon('server', 16), h('span.name', 'Nodes')),
+      h('a.side-link', { href: '#/docker', 'data-route': 'docker' }, icon('box', 16), h('span.name', 'Docker')),
+      h('a.side-link', { href: '#/files', 'data-route': 'files' }, icon('folder', 16), h('span.name', 'Files')),
+      h('a.side-link', { href: '#/system', 'data-route': 'system' }, icon('cpu', 16), h('span.name', 'System')),
+      h('a.side-link', { href: '#/updates', 'data-route': 'updates' }, icon('download', 16), h('span.name', 'Updates')),
+      h('a.side-link', { href: '#/settings', 'data-route': 'settings' }, icon('pencil', 16), h('span.name', 'Settings')),
       h('div.side-label', 'Nodes'),
       nav,
-      h('button.side-link', { onclick: () => addNodeDialog(refreshNodes) }, icon('plus', 16), h('span.name', 'Add node')),
       h('div.side-foot',
-        h('button.profile-btn', { onclick: profileDialog, title: 'Profile picture (Gravatar)' },
+        h('button.profile-btn', { onclick: () => { location.hash = '#/settings/account'; }, title: 'Account settings' },
           state.avatarEl = avatar(state.me.user, state.me.gravatar),
           h('span', h('span.muted', { style: { display: 'block', fontSize: '11.5px' } }, 'Signed in as'), h('strong', state.me.user))),
-        h('div.row', h('span.muted', 'Theme'), themeSel),
         h('div.row', h('span.faint', `dashboard ${state.me.version}`),
           h('button.btn.small.ghost', { onclick: logout, title: 'Log out' }, icon('logout', 14), 'Log out')))),
     // Phones: the sidebar slides over the page; tapping outside it closes it.
@@ -115,11 +138,23 @@ function showApp() {
     main);
   app.addEventListener('click', (e) => { if (e.target.closest('.side-link, .nav-scrim')) app.classList.remove('nav-open'); });
   shell = { app, nav, main };
-  clear(root, app);
+  // A standby holding the virtual IP while the main node is down.
+  shell.banner = state.me.standbyFor ? h('div.standby-banner', { role: 'status' }) : null;
+  drawBanner();
+  clear(root, shell.banner, app);
   refreshNodes();
   clearInterval(state.nodesTimer);
   state.nodesTimer = setInterval(refreshNodes, 15000);
   route();
+}
+
+// Theme selector element for account settings
+function themeSelect() {
+  const sel = h('select', { 'aria-label': 'Theme', style: { width: 'auto', padding: '2px 6px' },
+    onchange: () => { try { localStorage.setItem('theme', sel.value); } catch {} applyTheme(sel.value); } },
+    ['auto', 'light', 'dark'].map((t) => h('option', { value: t }, t[0].toUpperCase() + t.slice(1))));
+  sel.value = savedTheme();
+  return sel;
 }
 
 // Gravatar picture, or the user's initials when there's none (d=404 makes Gravatar fail
@@ -167,25 +202,49 @@ async function logout() {
 }
 
 function nodeStatus(n) {
-  if (!n.online) return ['crit', 'Offline'];
-  if (autoPending(n.summary)) return ['good', `Online · update installs ${nextRun(n.summary.autoUpdateNext)}`];
-  if (n.summary?.updateAvailable) return ['warn', 'OS update available'];
-  return ['good', 'Online'];
+  // The same words the Nodes and Updates pages use, from views/fleet.js.
+  const [cls, text] = nodeState(n);
+  return [cls, text];
 }
 
 async function refreshNodes() {
+  // While the update page waits for the main node, a stand-in would answer with its own
+  // nodes: keep the real list until the main node is back.
+  if (state.hold.nodes) return;
   try {
     const [nodes, r] = await Promise.all([api.get('/api/nodes'), api.get('/api/rollout')]);
     state.nodes = nodes;
     state.rollout = r.job;
   } catch (e) {
     // The update page shows its own reconnect notice while the main node reboots.
-    if (e.status !== 401 && !location.hash.startsWith('#/update')) toast(e.message, true);
+    // Don't show connection errors (offline nodes, network issues) as toasts.
+    const msg = String(e.message || '');
+    const isConnectionError = !e.status || msg.includes('connect:') || msg.includes('route to host') || msg.includes('connection refused');
+    if (e.status !== 401 && !location.hash.startsWith('#/update') && !isConnectionError) {
+      toast(msg, true);
+    }
     return;
   }
   renderNav();
   drawHead();
+  drawBanner();
   document.dispatchEvent(new CustomEvent('nodes', { detail: state.nodes }));
+}
+
+// A member holding the virtual IP while the main node is away: which nodes don't answer.
+function drawBanner() {
+  if (!shell?.banner) return;
+  const main = state.me.standbyFor;
+  const off = state.nodes.filter((n) => !n.online && !(n.absent && n.up)).map((n) => n.name);
+  const mainUp = state.nodes.some((n) => n.absent && n.up);
+  clear(shell.banner,
+    h('strong', `Standing in for ${main}.`),
+    ` ${state.me.hostname} holds the virtual IP and shows ${main}'s dashboard here`,
+    mainUp ? `, though ${main} is up again (move the virtual IP back under Settings → Cluster). ` : '. ',
+    off.length ? h('strong', `Offline: ${off.join(', ')}. `) : null,
+    // Worth saying plainly: the apps below are this machine's, not the main node's.
+    `Apps and files on these pages are ${state.me.hostname}'s own. `,
+    `Changes to nodes, API tokens and cluster settings made here aren't kept; make them on ${main}.`);
 }
 
 function renderNav() {
@@ -193,12 +252,17 @@ function renderNav() {
   const cur = parseRoute();
   clear(shell.nav, state.nodes.map((n) => {
     const [cls, label] = nodeStatus(n);
-    return h('a.side-link', { href: `#/n/${n.id}/overview`, class: cur.id === n.id ? 'active' : '', title: `${n.name}: ${label}` },
+    return h('a.side-link', { href: n.absent ? '#/' : `#/n/${n.id}/overview`, class: cur.id === n.id ? 'active' : '', title: n.absent ? n.error : `${n.name}: ${label}` },
       h('span.dot', { class: cls, 'aria-label': label }), h('span.name', n.name),
       n.summary?.updateAvailable && !autoPending(n.summary) ? h('span.badge.update', { title: 'OS update available' }, '') : null);
   }));
-  shell.app.querySelector('[data-route=fleet]').classList.toggle('active', !cur.id && !cur.update && !cur.integrations);
-  shell.app.querySelector('[data-route=integrations]').classList.toggle('active', !!cur.integrations);
+  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.dockerHub && !cur.nodes && !cur.filesHub && !cur.systemHub && !cur.updatesHub && !cur.settings);
+  shell.app.querySelector('[data-route=docker]').classList.toggle('active', !!cur.dockerHub);
+  shell.app.querySelector('[data-route=nodes]').classList.toggle('active', !!cur.nodes);
+  shell.app.querySelector('[data-route=files]').classList.toggle('active', !!cur.filesHub);
+  shell.app.querySelector('[data-route=system]').classList.toggle('active', !!cur.systemHub);
+  shell.app.querySelector('[data-route=updates]').classList.toggle('active', !!cur.updatesHub);
+  shell.app.querySelector('[data-route=settings]').classList.toggle('active', !!cur.settings);
 }
 
 function findNode(id) {
@@ -217,19 +281,55 @@ function drawHead() {
       n.summary?.info?.prettyName ? h('span', `· ${n.summary.info.prettyName}`) : null,
       n.summary?.channel ? h('a.badge', { class: n.summary.channel === 'stable' ? '' : 'warn', href: `#/n/${encodeURIComponent(n.id)}/updates`,
         title: 'Release channel' }, n.summary.channel) : null,
-      n.local ? h('span.badge', 'main node') : h('span.faint', `· ${n.address || ''}`)));
+      n.standIn ? h('span.badge.warn', `standing in for ${state.me.standbyFor}`)
+      : n.local ? h('span.badge', 'main node') : h('span.faint', `· ${n.address || ''}`)));
+}
+
+// The node's ⋯ menu in its title bar: reboot and shut down.
+function nodeMenu(n) {
+  if (n.absent) return null;
+  const nodeApi = api.node(n.id);
+  const power = (label, action, msg) => async () => {
+    if (!await confirmAction(`${label} ${n.name}`, msg, label)) return;
+    try { await nodeApi.post(`/power/${action}`); toast(`${n.name}: ${label.toLowerCase()} started.`); } catch (e) { toast(e.message, true); }
+  };
+  return h('div.page-actions', menu([
+    { label: 'Reboot…', icon: 'refresh', onclick: power('Reboot', 'reboot', `Reboot ${n.name} now? Containers with a restart policy come back up after it.`) },
+    { label: 'Shut down…', icon: 'power', danger: true, onclick: power('Shut down', 'poweroff', `Shut ${n.name} down? You'll need physical or hypervisor access to turn it back on.`) },
+  ], `Actions for ${n.name}`));
 }
 
 function parseRoute() {
   if (/^#\/update\b/.test(location.hash)) return { id: null, update: true };
-  if (/^#\/integrations\b/.test(location.hash)) return { id: null, integrations: true };
-  const m = location.hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
+  if (/^#\/updates\b/.test(location.hash)) return { id: null, updatesHub: true };
+  const hub = (re, flags = {}) => {
+    const m = location.hash.match(re);
+    if (!m) return null;
+    return { id: null, query: new URLSearchParams(location.hash.split('?')[1] || ''), section: m[1] || '', ...flags };
+  };
+  let hubRoute = hub(/^#\/files\b(?:\/([a-z-]+))?/, { filesHub: true })
+    || hub(/^#\/system\b(?:\/([a-z-]+))?/, { systemHub: true })
+    || hub(/^#\/(?:docker|apps)\/install\b()/, { dockerHub: true, install: true })
+    || hub(/^#\/(?:docker|apps)\b(?:\/([a-z-]+))?/, { dockerHub: true });
+  if (hubRoute) return hubRoute;
+  if (/^#\/nodes\b/.test(location.hash)) return { id: null, nodes: true };
+  if (/^#\/settings\b/.test(location.hash)) {
+    const m = location.hash.match(/^#\/settings\/([^?]*)/);
+    return { id: null, settings: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? decodeURIComponent(m[1]) : '' };
+  }
   const query = new URLSearchParams(location.hash.split('?')[1] || '');
+  const m = location.hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
   if (!m) return { id: null };
   const r = { id: decodeURIComponent(m[1]), tab: m[2] || 'overview', sub: m[3] || '', query };
-  if (ALIASES[r.tab]) {
-    [r.tab, r.sub] = ALIASES[r.tab].split('/');
-    r.moved = `#/n/${m[1]}/${ALIASES[m[2]]}${query.size ? `?${query}` : ''}`;
+  const to = ALIASES[`${r.tab}/${r.sub}`] || ALIASES[r.tab];
+  if (to?.startsWith('#/')) {
+    // A page that left the node tabs: keep the node as a filter.
+    query.set('node', r.id);
+    r.moved = `${to}?${query}`;
+    r.away = true;
+  } else if (to) {
+    [r.tab, r.sub = ''] = to.split('/');
+    r.moved = `#/n/${m[1]}/${to}${query.size ? `?${query}` : ''}`;
   }
   return r;
 }
@@ -237,6 +337,7 @@ function parseRoute() {
 function stopView() {
   if (state.cleanup) { try { state.cleanup(); } catch {} }
   state.cleanup = null;
+  setHold(false, false);
 }
 
 function menuButton() {
@@ -249,30 +350,72 @@ document.addEventListener('keydown', (e) => {
 
 function route() {
   if (!state.me || !shell) return;
+  // Keep old addresses working: the page renders where it moved to, not on the old path.
+  for (const [from, to] of MOVED) {
+    const rest = location.hash.slice(from.length);
+    if (location.hash.startsWith(from) && (rest === '' || !/^[a-z]/.test(rest))) {
+      history.replaceState(null, '', to + rest);
+      break;
+    }
+  }
   stopView();
   renderNav();
   const r = parseRoute();
   const main = shell.main;
   if (r.update) {
-    state.cleanup = renderRollout(main, { menuButton, refreshNodes });
+    state.cleanup = renderRollout(main, { menuButton, refreshNodes, hold: setHold });
     return;
   }
-  if (r.integrations) {
-    state.cleanup = renderIntegrations(main, { menuButton });
+  if (r.updatesHub) {
+    state.cleanup = renderUpdatesHub(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
     return;
   }
+  if (r.filesHub) {
+    state.cleanup = renderFilesHub(main, { nodes: () => state.nodes, menuButton, query: r.query, section: r.section, me: state.me, refreshNodes });
+    return;
+  }
+  if (r.systemHub) {
+    state.cleanup = renderSystemHub(main, { nodes: () => state.nodes, menuButton, query: r.query, section: r.section, me: state.me, refreshNodes });
+    return;
+  }
+  if (r.nodes) {
+    state.cleanup = renderNodes(main, { nodes: () => state.nodes, refreshNodes, menuButton });
+    return;
+  }
+  if (r.install) {
+    state.cleanup = renderCatalog(main, { nodes: () => state.nodes, menuButton, query: r.query });
+    return;
+  }
+  if (r.dockerHub) {
+    state.cleanup = renderDockerHub(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query, section: r.section, me: state.me });
+    return;
+  }
+  if (r.settings) {
+    state.cleanup = renderPrefs(main, { menuButton, nodes: () => state.nodes, query: r.query, sub: r.sub, me: state.me,
+      avatar: avatar, profileDialog, themeSelect, logout });
+    return;
+  }
+  if (r.away) { location.replace(r.moved); return; }
   if (!r.id) {
-    state.cleanup = renderFleet(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
+    state.cleanup = renderHome(main, { nodes: () => state.nodes, rollout: () => state.rollout, refreshNodes, menuButton });
     return;
   }
   if (r.moved) history.replaceState(null, '', r.moved); // no hashchange: render it here
   const n = findNode(r.id);
   const tab = TABS.find((t) => t[0] === r.tab) || TABS[0];
   const body = h('div');
+  const nodeParam = encodeURIComponent(r.id);
+  // The rest of what the node's tabs used to hold, one shortcut per hub, already on this node.
+  const jump = (href, ic, label) => h('a.btn.small', { href }, icon(ic, 14), label);
   clear(main,
-    h('div.page-head', h('div.row', menuButton(), shell.head = h('div'))),
+    h('div.page-head', h('div.row', menuButton(), shell.head = h('div')), nodeMenu(n)),
+    n.absent ? null : h('div.row.node-jump',
+      jump(`#/docker?node=${nodeParam}`, 'box', 'Docker'),
+      jump(`#/files?node=${nodeParam}`, 'folder', 'Files'),
+      jump(`#/system?node=${nodeParam}`, 'cpu', 'System'),
+      jump(`#/system/terminal?node=${nodeParam}`, 'server', 'Terminal')),
     h('div.tabs', { role: 'tablist' }, TABS.map(([id, name]) =>
-      h('a.tab', { href: `#/n/${encodeURIComponent(r.id)}/${id}`, role: 'tab', class: id === tab[0] ? 'active' : '',
+      h('a.tab', { href: `#/n/${nodeParam}/${id}`, role: 'tab', class: id === tab[0] ? 'active' : '',
         'aria-selected': String(id === tab[0]) }, name))),
     body);
   drawHead();

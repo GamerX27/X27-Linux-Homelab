@@ -1,0 +1,16 @@
+{
+  "name": "Actual Budget",
+  "category": "Productivity",
+  "description": "Fast, private personal finance app based on envelope budgeting, synced across your devices.",
+  "website": "https://actualbudget.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "5006"
+    }
+  ],
+  "webPort": "port",
+  "notes": "Actual needs HTTPS when you open it from another computer: reach it through a reverse proxy with a certificate. Set a server password on first visit."
+}

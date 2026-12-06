@@ -1,0 +1,3 @@
+DB_PASSWORD=[[.Secret.dbpass]]
+SECRET_KEY=[[.Secret.secretkey]]
+ADMIN_PASSWORD=[[.Secret.adminpass]]

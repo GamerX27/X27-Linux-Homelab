@@ -3,7 +3,10 @@ import * as api from '../api.js';
 
 // The OS update page (#/update). The main node runs the update (internal/rollout) and this
 // page only shows it, so it can be closed, reloaded, or lose its connection while the main
-// node reboots, and pick up where the update is.
+// node reboots, and pick up where the update is. A cluster member holding the virtual IP
+// while the main node reboots answers here with its own empty update and no session; the
+// page keeps the real update on screen and waits for the main node instead of flipping to
+// the stand-in's.
 
 // Starts an OS update on these nodes and opens the update page.
 export async function startUpdate(ids) {
@@ -56,8 +59,10 @@ const STATE = {
   failed: ['crit', 'Finished with errors'],
 };
 
-export function renderRollout(el, { menuButton, refreshNodes }) {
+export function renderRollout(el, { menuButton, refreshNodes, hold }) {
   let timer, stopped = false, job = null, lostSince = 0;
+  let jobHost = ''; // the main node that runs the update: whose answers are the real one
+  let standInHost = ''; // a member holding the virtual IP, answering while the main node reboots
   const logs = new Map(); // node id -> { box, pre, offset, open }
   const sub = h('div.sub');
   const banner = h('div');
@@ -66,22 +71,46 @@ export function renderRollout(el, { menuButton, refreshNodes }) {
     h('div.page-head', h('div.row', menuButton(), h('div', h('h1', 'OS update'), sub))),
     h('div.stack', banner, body));
 
+  // Tells the app to sit out the main node's reboot: a stand-in answering on the virtual IP
+  // knows neither this session (login) nor the update (node list), so neither may take over
+  // until the main node answers again. The login hold lasts only while an update runs: once
+  // it's over, a 401 logs out as usual. Leaving the page ends the hold.
+  function setHold() {
+    hold?.(job?.state === 'running', !!lostSince || !!standInHost);
+  }
+
   async function load() {
     let next = 3000;
     try {
       const r = await api.get('/api/rollout');
-      // Refresh the sidebar and node list when the update moves on (or the node came back).
-      if (lostSince || r.job?.state !== job?.state) refreshNodes();
-      job = r.job;
-      lostSince = 0;
+      // While the main node reboots into the update, a member holding the virtual IP answers
+      // here with its own empty update. Keep the real one on screen and wait: the main node
+      // takes the address back when it's up (or it's moved back under Settings → Cluster),
+      // and this page carries on by itself then.
+      if (job?.state === 'running' && r.job?.state !== 'running' && (!r.host || r.host !== jobHost)) {
+        if (!lostSince) lostSince = Date.now();
+        standInHost = r.host || standInHost;
+      } else {
+        const changed = !!lostSince || r.job?.state !== job?.state;
+        job = r.job;
+        if (r.host) jobHost = r.host;
+        lostSince = 0;
+        standInHost = '';
+        setHold();
+        if (changed) refreshNodes();
+      }
       if (!job || job.state !== 'running') next = 15000;
     } catch (e) {
-      if (e.status === 401) return; // the login form takes over and brings us back here
+      // A 401 while an update runs is a stand-in that doesn't know this session: wait, like
+      // any other lost connection, until the update completes. Outside a running update the
+      // login form takes over.
+      if (e.status === 401 && job?.state !== 'running') return;
       if (!lostSince) lostSince = Date.now();
     }
     if (stopped) return;
+    setHold();
     draw();
-    await pollLogs();
+    if (!lostSince) await pollLogs(); // a stand-in would answer with its own nodes' logs
     timer = setTimeout(load, next);
   }
 
@@ -134,7 +163,7 @@ export function renderRollout(el, { menuButton, refreshNodes }) {
       h('div.card',
         h('div.card-head', h('div.row', h('span', { class: `status ${cls}` }, label),
           job.stopRequested && job.state === 'running' ? h('span.badge.warn', 'stopping') : null), h('div.row', actions)),
-        h('p.muted', { style: { margin: 0 } }, summary),
+        h('p.muted', summary),
         job.error ? h('div.notice', { style: { marginTop: '12px' } }, job.error) : null),
       ns.map(nodeCard));
   }
@@ -184,16 +213,19 @@ export function renderRollout(el, { menuButton, refreshNodes }) {
   function drawBanner() {
     if (!lostSince) { clear(banner); return; }
     const main = job?.nodes?.find((n) => n.local);
-    const rebooting = main && ['rebooting', 'verifying'].includes(main.step);
+    // A stand-in answering means the main node is down: a staged main node has just rebooted.
+    const down = ['rebooting', 'verifying'].includes(main?.step) || (!!standInHost && main?.step === 'staged');
     clear(banner, h('div.card.reconnect',
       h('span.spinner', { 'aria-hidden': 'true' }),
       h('div',
-        h('strong', rebooting ? `${main.name} is rebooting into the update` : 'Lost the connection to the main node'),
-        h('div.muted', `Reconnecting… ${since(lostSince / 1000)}. This page carries on by itself when it's back.`))));
+        h('strong', main && down ? `${main.name} is rebooting into the update` : 'Lost the connection to the main node'),
+        h('div.muted',
+          standInHost ? `${standInHost} holds the virtual IP and answers here meanwhile. ` : '',
+          `Reconnecting… ${since(lostSince / 1000)}. This page carries on by itself when the main node is back.`))));
   }
 
   // Keep the "running for" and reconnect timers moving between polls.
   const tick = setInterval(() => { if (!stopped && (lostSince || job?.state === 'running')) draw(); }, 1000);
   load().catch((e) => toast(e.message, true));
-  return () => { stopped = true; clearTimeout(timer); clearInterval(tick); };
+  return () => { stopped = true; clearTimeout(timer); clearInterval(tick); hold?.(false, false); };
 }

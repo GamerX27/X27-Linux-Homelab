@@ -1,0 +1,20 @@
+#!/bin/sh
+# keepalived's health check for the cluster's virtual IP: the dashboard answers on its port
+# (any HTTP status counts). While /run/dashboard/vip-release exists the check fails, so this
+# node gives the address up on purpose (Cluster → Move virtual IP). It lives here because
+# SELinux lets keepalived run scripts unconfined only from /usr/libexec/keepalived; a
+# confined one can't reach the port.
+[ -e /run/dashboard/vip-release ] && exit 1
+# The dashboard restarts whenever the address moves (dashboard-notify touched the marker).
+# The check passes while the marker is fresh, so a restart never makes this node drop the
+# address it just took; a dashboard that never comes up still loses it once the marker is
+# stale (the dashboard itself removes the marker as soon as its port answers).
+if [ -f /run/dashboard/vip-starting ]; then
+  now=$(date +%s)
+  at=$(stat -c %Y /run/dashboard/vip-starting 2>/dev/null || echo 0)
+  if [ $((now - at)) -lt 120 ]; then
+    exit 0
+  fi
+  rm -f /run/dashboard/vip-starting
+fi
+exec /usr/bin/curl -ks -o /dev/null --max-time 2 "https://127.0.0.1:${1:-9090}/"

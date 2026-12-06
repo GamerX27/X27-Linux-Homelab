@@ -1,4 +1,4 @@
-import { h, clear, icon, meter, modal, confirmAction, toast, duration, bytes, pct, menu, menuOpen, autoPending, nextRun, release, switchProgress, progressBar } from '../ui.js';
+import { h, clear, icon, meter, modal, confirmAction, toast, pct, menu, menuOpen, autoPending, nextRun, release, switchProgress, helpFold, table } from '../ui.js';
 import * as api from '../api.js';
 import { startUpdate } from './rollout.js';
 import { jobRunning, jobLine, jobSummary } from './docker.js';
@@ -40,9 +40,9 @@ export function addNodeDialog(onDone) {
       try {
         const n = await api.post('/api/nodes', { address: addr.value, password: pw.value, name: name.value });
         await modal('Node paired', h('div.stack',
-          h('p', { style: { margin: 0 } }, `${n.name} (${n.address}) is paired.`),
-          h('p.muted', { style: { margin: 0 } }, 'Check that this certificate fingerprint matches what ', h('code', 'dashboard status'), ' shows on the node:'),
-          h('code', { style: { overflowWrap: 'anywhere' } }, n.fingerprint)), [{ label: 'Done', value: true, class: 'primary' }]);
+          h('p', `${n.name} (${n.address}) is paired.`),
+          h('p.muted', 'Check that this certificate fingerprint matches what ', h('code', 'dashboard status'), ' shows on the node:'),
+          h('code.wrap', n.fingerprint)), [{ label: 'Done', value: true, class: 'primary' }]);
         onDone?.();
         return n;
       } catch (e) { err.textContent = e.message; return false; }
@@ -50,14 +50,14 @@ export function addNodeDialog(onDone) {
   ]);
 }
 
-// ---- Node cards ------------------------------------------------------------------------
+// ---- Nodes ---------------------------------------------------------------------------------
 
-const go = (id, tab) => (e) => { e.stopPropagation(); location.hash = `#/n/${id}/${tab}`; };
-
-function nodeCard(n, refreshNodes) {
-  const s = n.summary;
-  const actions = n.local ? null : menu([
-    { label: 'Rename', onclick: async () => {
+// Rename, port and remove for a paired node (not the main node): its ⋯ menu on the Nodes page
+// and on its own page.
+export function nodeActions(n, refreshNodes) {
+  if (n.local || n.absent) return [];
+  return [
+    { label: 'Rename…', onclick: async () => {
       const input = h('input', { type: 'text', value: n.name });
       const v = await modal('Rename node', h('label.field', 'Name', input), [
         { label: 'Cancel', value: null },
@@ -68,67 +68,74 @@ function nodeCard(n, refreshNodes) {
       if (v) refreshNodes();
     } },
     { label: 'Change port…', onclick: () => nodePortDialog(n, refreshNodes) },
-    { label: 'Remove', danger: true, onclick: async () => {
+    { sep: true },
+    { label: 'Remove…', danger: true, onclick: async () => {
       if (!await confirmAction('Remove node', `Remove ${n.name}? It forgets this main node's token; pair again with a new password from `
         + '`dashboard pair` on the node.', 'Remove')) return;
-      try { await api.del(`/api/nodes/${n.id}`); toast(`${n.name} removed.`); refreshNodes(); } catch (ex) { toast(ex.message, true); }
+      try { await api.del(`/api/nodes/${n.id}`); toast(`${n.name} removed.`); location.hash = '#/nodes'; refreshNodes(); } catch (ex) { toast(ex.message, true); }
     } },
-  ], `Actions for ${n.name}`);
+  ];
+}
 
-  const status = !n.online ? h('span.status.crit', 'Offline')
-    : s?.updating ? h('span.status.warn', 'Updating OS…')
-    : s?.channelSwitch ? h('span.status.warn', `Downloading ${switchProgress(s.channelSwitch).name}…`)
-    : s?.updateStaged ? h('span.status.warn', 'Update downloaded, reboot to apply')
-    : autoPending(s) ? h('span.status.good', { title: `${release(s.updateVersion) || 'A newer image'} installs on schedule` }, `Update installs ${nextRun(s.autoUpdateNext)}`)
-    : s?.updateAvailable ? h('span.status.warn', 'OS update available')
-    : h('span.status.good', 'Online');
+// A node's OS state in one place, so the Nodes and Updates pages, the sidebar and the node's
+// own header never disagree: [class, text, short]. `text` is for a status chip, `short` for a
+// table cell. The order matters — a channel switch is a download in progress, not an OS that
+// has reached its end of life.
+export function osState(n) {
+  const s = n.summary;
+  if (n.absent && n.up) return ['warn', 'Up, not managed here', 'Up, not managed here'];
+  if (!n.online) return ['crit', 'Offline', 'Offline'];
+  // It answered late and this is its last summary that did arrive on time.
+  if (n.stale) return ['warn', 'Online · slow to answer', 'Slow to answer'];
+  if (!s) return ['idle', 'Online', '—']; // it answered, but hasn't said what it runs yet
+  if (s.updating) return ['warn', 'Updating OS…', 'Updating…'];
+  if (s.channelSwitch) return ['warn', `Downloading ${switchProgress(s.channelSwitch).name}…`, `Downloading ${switchProgress(s.channelSwitch).name}…`];
+  if (s.updateStaged) return ['warn', 'Reboot to finish the update', 'Reboot to finish'];
+  if (s.channelOutdated) return ['crit', 'OS end of life', 'End of life'];
+  if (autoPending(s)) return ['good', `Online · updates ${nextRun(s.autoUpdateNext)}`, `Installs ${nextRun(s.autoUpdateNext)}`];
+  if (s.updateAvailable) return ['warn', 'OS update available', `${release(s.updateVersion) || 'Newer image'} available`];
+  // Without rpm-ostree there's no image to update; the node just runs its packages.
+  if (!s.version) return ['idle', 'Online', 'Package-based install'];
+  return ['good', 'Online', 'Up to date'];
+}
 
-  const fact = (label, value, sub) => h('div.fact', h('div.fact-label', label), h('div.fact-value', value), sub ? h('div.fact-sub', sub) : null);
+// The node's state in a few words, for a status chip. See osState.
+export function nodeState(n) {
+  const [cls, text] = osState(n);
+  return [cls, text];
+}
 
-  let content;
-  if (n.online && s) {
-    const memPct = s.memTotal ? s.memUsed / s.memTotal * 100 : 0;
-    const allUp = s.running === s.containers;
-    content = [
-      h('div.mini',
-        h('div', h('div.label', h('span', 'CPU'), h('span', pct(s.cpuPercent))), meter(s.cpuPercent, 'CPU')),
-        h('div', h('div.label', h('span', 'Memory'), h('span', pct(memPct))), meter(memPct, 'Memory'),
-          h('div.fact-sub', `${bytes(s.memUsed)} of ${bytes(s.memTotal)}`))),
-      h('div.facts',
-        fact('Containers', h('span', h('span.dot', { class: s.containers ? (allUp ? 'good' : 'warn') : '', style: { marginRight: '6px', display: 'inline-block' } }),
-          `${s.running}/${s.containers}`), 'running'),
-        fact('Uptime', duration(s.uptimeSec)),
-        fact('OS image', h('span.mono', { title: s.version || null }, release(s.version) || '—'), s.version ? null : 'package-based install')),
-      s.channelSwitch ? (() => {
-        const p = switchProgress(s.channelSwitch);
-        return h('a.channel-switch', { href: `#/n/${n.id}/updates`, onclick: go(n.id, 'updates'), style: { display: 'block', color: 'inherit', textDecoration: 'none' } },
-          h('div.row', { style: { justifyContent: 'space-between' } }, h('span', p.text),
-            s.channelSwitch.total && s.channelSwitch.step === 'downloading' ? h('span.faint', `${s.channelSwitch.done} of ${s.channelSwitch.total}`) : null),
-          progressBar(p.pct, p.text));
-      })() : null,
-      (s.updateAvailable || s.updateStaged || s.containerUpdates || s.containersUpdating) ? h('div.row', { style: { gap: '6px' } },
-        s.updateAvailable ? h('a.badge', { class: autoPending(s) ? '' : 'update', href: `#/n/${n.id}/updates`, onclick: go(n.id, 'updates'),
-          title: autoPending(s) ? `Installs on schedule, ${nextRun(s.autoUpdateNext)}` : null }, s.updateVersion ? `Update ${release(s.updateVersion)}` : 'OS update') : null,
-        s.updateStaged ? h('a.badge.warn', { href: `#/n/${n.id}/updates`, onclick: go(n.id, 'updates') }, 'reboot to apply') : null,
-        s.containersUpdating ? h('a.badge.updating', { href: `#/n/${n.id}/docker`, onclick: go(n.id, 'docker') }, 'updating containers')
-        : s.containerUpdates ? h('a.badge.update', { href: `#/n/${n.id}/docker`, onclick: go(n.id, 'docker') },
-          `${s.containerUpdates} image update${s.containerUpdates > 1 ? 's' : ''}`) : null) : null,
-    ];
-  } else {
-    content = h('div.notice', n.error || 'Not reachable.');
-  }
+const usage = (p) => h('div.usage', meter(p, ''), h('span', pct(p)));
 
-  return h('div.card.node-card', { class: n.online ? '' : 'offline', tabindex: 0, role: 'link',
-    onclick: (e) => { if (!e.target.closest('button, a, .menu')) location.hash = `#/n/${n.id}/overview`; },
-    onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) location.hash = `#/n/${n.id}/overview`; } },
-  h('div.top',
-    h('div', { style: { flex: 1, minWidth: 0 } },
-      h('div.row', { style: { gap: '8px' } }, h('span.title', n.name), n.local ? h('span.badge', 'main') : null,
-        s?.channel && s.channel !== 'stable' ? h('span.badge.warn', { title: 'Release channel' }, s.channel) : null,
-        s?.channelOutdated ? h('span.badge.crit', { title: 'Runs an end-of-life OS version that gets no more updates. Move it on its Updates page.' }, 'end of life') : null),
-      h('div.addr', n.local ? 'this node' : n.address)),
-    status, actions),
-  content);
+// The nodes as a table. Home shows it as is; the Nodes page (manage) adds each node's ⋯ menu.
+export function nodeTable(list, { refreshNodes, manage = false }) {
+  const rows = list.map((n) => {
+    const s = n.summary;
+    const [cls, text] = nodeState(n);
+    const open = n.absent ? null : `#/n/${encodeURIComponent(n.id)}/overview`;
+    const up = n.online && s;
+    const memPct = up && s.memTotal ? s.memUsed / s.memTotal * 100 : 0;
+    const items = manage ? nodeActions(n, refreshNodes) : [];
+    return h('tr.node-row', { class: open ? 'click' : '', tabindex: open ? 0 : null,
+      onclick: (e) => { if (open && !e.target.closest('button, a, .menu')) location.hash = open; },
+      onkeydown: (e) => { if (open && e.key === 'Enter' && e.target === e.currentTarget) location.hash = open; } },
+    h('td',
+      h('div.row.tight', h('strong', n.name),
+        n.standIn ? h('span.badge.warn', { title: 'Holds the virtual IP and shows the main node\'s dashboard while it\'s away' }, 'standing in')
+        : n.local || n.absent ? h('span.badge', 'main') : null,
+        s?.channel && s.channel !== 'stable' ? h('span.badge.warn', { title: 'Release channel' }, s.channel) : null),
+      h('div.faint.small', n.local ? 'this node' : n.address || 'main node')),
+    h('td', h('span.status', { class: cls, title: up ? null : n.error || null }, text)),
+    h('td.usage-cell', up ? usage(s.cpuPercent) : h('span.faint', '—')),
+    h('td.usage-cell', up ? usage(memPct) : h('span.faint', '—')),
+    h('td', up ? h('div.row.tight',
+      h('span', { class: s.containers && s.running < s.containers ? 'warn-text' : '' }, `${s.running}/${s.containers} running`),
+      s.containersUpdating ? h('a.badge.updating', { href: `#/docker?node=${encodeURIComponent(n.id)}` }, 'updating')
+      : s.containerUpdates ? h('a.badge.update', { href: `#/docker?node=${encodeURIComponent(n.id)}` },
+        `${s.containerUpdates} update${s.containerUpdates > 1 ? 's' : ''}`) : null) : h('span.faint', '—')),
+    h('td.actions', items.length ? menu(items, `Actions for ${n.name}`) : open ? icon('chevron-right', 16) : null));
+  });
+  return table(['Name', 'Status', 'CPU', 'Memory', 'Apps', ''], rows, 'Loading…', 'node-table');
 }
 
 // A paired node's dashboard port: the node restarts on it and the main node follows.
@@ -137,7 +144,7 @@ async function nodePortDialog(n, refreshNodes) {
   const port = h('input', { type: 'number', min: 1, max: 65535, value: cur });
   const err = h('div.error-text');
   const v = await modal(`Port of ${n.name}`, h('div.stack',
-    h('p.muted', { style: { margin: 0 } }, 'The node\'s dashboard restarts on the new port, and this main node reaches it there from now on. '
+    h('p.muted', 'The node\'s dashboard restarts on the new port, and this main node reaches it there from now on. '
       + 'Like ', h('code', 'dashboard port'), ' on the node.'),
     h('label.field', 'Port', port), err), [
     { label: 'Cancel', value: null },
@@ -162,10 +169,10 @@ async function channelDialog(nodes, refreshNodes) {
   const err = h('div.error-text');
   const out = h('ul.progress-list');
   return modal('Switch channel', h('div.stack',
-    h('p.muted', { style: { margin: 0 } }, 'The chosen nodes download the other channel\'s image now and run it after their next reboot. '
+    h('p.muted', 'The chosen nodes download the other channel\'s image now and run it after their next reboot. '
       + 'Data, containers and settings stay. Reboot them from their Updates tab, or roll back there before the next update to undo it.'),
     h('label.field', 'Channel', sel),
-    h('div.stack', { style: { gap: '6px' } }, boxes), out, err),
+    h('div.stack.tight', boxes), out, err),
   [{ label: 'Close', value: false }, { label: 'Switch', class: 'primary', onclick: async () => {
     const ids = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
     if (!ids.length) { err.textContent = 'Choose at least one node.'; return false; }
@@ -190,6 +197,9 @@ async function channelDialog(nodes, refreshNodes) {
 // Check progress survives redraws (the node list refreshes every 15 s) and leaving the page.
 // OS updates themselves run on the main node and are followed on the update page.
 const progress = { os: new Map(), ct: new Map(), busy: { os: false, ct: false } };
+// The Updates page redraws through this while it's open; Home starts updates that show there.
+let redrawUpdates = () => {};
+const setProgress = (kind, id, cls, msg, log) => { progress[kind].set(id, { cls, msg, log }); redrawUpdates(); };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -204,15 +214,61 @@ async function pollUntil(fn, everyMs, maxMs) {
 
 function progressList(map, nodesById) {
   if (!map.size) return null;
-  return h('ul.progress-list', [...map].map(([id, p]) => h('li',
+  // Only nodes in the list now: after the virtual IP moved, this page may be another node's.
+  const rows = [...map].filter(([id]) => nodesById.has(id));
+  if (!rows.length) return null;
+  return h('ul.progress-list', rows.map(([id, p]) => h('li',
     h('span', { class: `status ${p.cls}` }, nodesById.get(id)?.name || id),
     h('span.muted', p.msg),
     p.log ? h('button.link-btn', { onclick: () => modal(`Log: ${nodesById.get(id)?.name || id}`, h('pre.output', p.log),
       [{ label: 'Close', value: true, class: 'primary' }]) }, 'Log') : null)));
 }
 
+// ---- Container updates on several nodes ----------------------------------------------------
+
+export function containerUpdateNodes(nodes) {
+  return nodes.filter((n) => n.online && n.summary?.containerUpdates > 0);
+}
+
+export function confirmContainerUpdates(ctNodes) {
+  const total = ctNodes.reduce((a, n) => a + n.summary.containerUpdates, 0);
+  return confirmAction('Update containers',
+    `Pull the newer images and recreate what uses them on ${ctNodes.map((n) => `${n.name} (${n.summary.containerUpdates})`).join(', ')}? Containers with unchanged images aren't touched; data is kept.`,
+    `Update ${total} image${total > 1 ? 's' : ''}`, false);
+}
+
+// Updates every node's containers at once; progress shows on the Updates page.
+export async function runContainerUpdates(ctNodes, refreshNodes) {
+  const set = setProgress;
+  progress.busy.ct = true; progress.ct.clear();
+  await Promise.all(ctNodes.map(async (n) => {
+    set('ct', n.id, 'idle', 'Updating…');
+    try {
+      const base = `/api/n/${n.id}/docker/updates`;
+      const r = await api.post(`${base}/apply-all`);
+      if (!r.job) { // an older node answers when it's done
+        set('ct', n.id, r.failed ? 'crit' : 'good', r.failed ? `${r.updated} updated, ${r.failed} failed` : r.updated ? `${r.updated} updated` : 'Already up to date', r.output);
+        return;
+      }
+      let j = r.job;
+      const finished = await pollUntil(async () => {
+        const st = await api.get(base);
+        if (st.job?.id !== r.job.id) return false;
+        j = st.job;
+        if (jobRunning(j)) set('ct', n.id, 'idle', jobLine(j));
+        return !jobRunning(j);
+      }, 2000, 60 * 60000);
+      const log = (await api.get(`${base}/log`).catch(() => ({}))).text;
+      if (!finished) set('ct', n.id, 'warn', 'Still updating, see Docker', log);
+      else set('ct', n.id, j.phase === 'failed' ? 'crit' : 'good', jobSummary(j), log);
+    } catch (e) { set('ct', n.id, 'crit', e.message); }
+  }));
+  progress.busy.ct = false;
+  refreshNodes();
+}
+
 // Asks which nodes to update, then starts the update and opens its page.
-async function updateDialog(candidates) {
+export async function updateDialog(candidates) {
   const boxes = candidates.map((n) => {
     const box = h('input', { type: 'checkbox', checked: true, value: n.id });
     const to = n.summary.updateStaged && !n.summary.updateAvailable ? 'downloaded update' : release(n.summary.updateVersion) || 'newer image';
@@ -222,9 +278,9 @@ async function updateDialog(candidates) {
   });
   const err = h('div.error-text');
   return modal('Update OS', h('div.stack',
-    h('p.muted', { style: { margin: 0 } }, 'The nodes download the new image at the same time. Then they reboot one at a time, and each '
+    h('p.muted', 'The nodes download the new image at the same time. Then they reboot one at a time, and each '
       + 'one has to come back on the new image before the next one goes. If a node fails, the update stops there. Containers restart with their node.'),
-    h('div.stack', { style: { gap: '6px' } }, boxes),
+    h('div.stack.tight', boxes),
     err),
   [{ label: 'Cancel', value: false }, { label: 'Update', class: 'primary', onclick: async () => {
     const ids = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
@@ -234,10 +290,11 @@ async function updateDialog(candidates) {
   } }]);
 }
 
-function updatesPanel(nodes, job, refreshNodes, redraw) {
+export function updatesPanel(nodes, job, refreshNodes, redraw) {
   const online = nodes.filter((n) => n.online && n.summary);
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const set = (kind, id, cls, msg, log) => { progress[kind].set(id, { cls, msg, log }); redraw(); };
+  redrawUpdates = redraw;
+  const set = setProgress;
 
   // OS
   const osImage = online.filter((n) => n.summary.version);
@@ -333,34 +390,7 @@ function updatesPanel(nodes, job, refreshNodes, redraw) {
   } }, icon('refresh', 14), 'Check all nodes');
 
   const ctUpdate = ctNodes.length ? h('button.btn.small.primary', { disabled: progress.busy.ct, onclick: async () => {
-    if (!await confirmAction('Update containers on all nodes',
-      `Pull the newer images and recreate what uses them on ${ctNodes.map((n) => `${n.name} (${n.summary.containerUpdates})`).join(', ')}? Containers with unchanged images aren't touched; data is kept.`,
-      `Update ${ctTotal} image${ctTotal > 1 ? 's' : ''}`, false)) return;
-    progress.busy.ct = true; progress.ct.clear();
-    await Promise.all(ctNodes.map(async (n) => {
-      set('ct', n.id, 'idle', 'Updating…');
-      try {
-        const base = `/api/n/${n.id}/docker/updates`;
-        const r = await api.post(`${base}/apply-all`);
-        if (!r.job) { // an older node answers when it's done
-          set('ct', n.id, r.failed ? 'crit' : 'good', r.failed ? `${r.updated} updated, ${r.failed} failed` : r.updated ? `${r.updated} updated` : 'Already up to date', r.output);
-          return;
-        }
-        let j = r.job;
-        const finished = await pollUntil(async () => {
-          const st = await api.get(base);
-          if (st.job?.id !== r.job.id) return false;
-          j = st.job;
-          if (jobRunning(j)) set('ct', n.id, 'idle', jobLine(j));
-          return !jobRunning(j);
-        }, 2000, 60 * 60000);
-        const log = (await api.get(`${base}/log`).catch(() => ({}))).text;
-        if (!finished) set('ct', n.id, 'warn', 'Still updating, see its Docker tab', log);
-        else set('ct', n.id, j.phase === 'failed' ? 'crit' : 'good', jobSummary(j), log);
-      } catch (e) { set('ct', n.id, 'crit', e.message); }
-    }));
-    progress.busy.ct = false;
-    refreshNodes();
+    if (await confirmContainerUpdates(ctNodes)) runContainerUpdates(ctNodes, refreshNodes);
   } }, `Update all (${ctTotal})`) : null;
 
   // What has the updates: per node, the stacks (or standalone containers) and their images.
@@ -374,7 +404,7 @@ function updatesPanel(nodes, job, refreshNodes, redraw) {
       groups.set(label, g);
     }
     return h('li',
-      h('a.ct-updates-node', { href: `#/n/${encodeURIComponent(n.id)}/docker` }, n.name, ' ›'),
+      h('a.ct-updates-node', { href: `#/docker?node=${encodeURIComponent(n.id)}` }, n.name, icon('chevron-right', 14)),
       groups.size ? h('ul', [...groups].sort(([a], [b]) => (a === 'Standalone') - (b === 'Standalone') || a.localeCompare(b))
         .map(([label, g]) => h('li',
           h('div', h('strong', label), g.names.length ? h('span.muted', ` · ${g.names.join(', ')}`) : null),
@@ -390,39 +420,44 @@ function updatesPanel(nodes, job, refreshNodes, redraw) {
     osSwitching.length ? `Switching (${osSwitching.length})…` : 'Switch channel…') : null;
   const channels = [...new Set(osImage.map((n) => n.summary.channel).filter(Boolean))];
 
+  // The main action stays a button; the rest go in the card's ⋯ menu. The buttons above keep
+  // their handlers, so a menu item just clicks one (a disabled one doesn't fire).
+  const via = (btn, label) => btn ? { label, disabled: btn.disabled, onclick: () => btn.click() } : null;
+  const osMenu = menu([
+    via(osCheck, 'Check all nodes'),
+    !running && job ? { label: 'Last update', onclick: () => { location.hash = '#/update'; } } : null,
+    via(osChannel, osSwitching.length ? `Switching (${osSwitching.length})…` : 'Switch channel…'),
+  ], 'More OS update actions');
   return h('div.grid.two.update-cards',
     h('div.card.update-card',
-      h('div.card-head', h('h2', 'OS updates'), h('div.row', osCheck, osUpdate, osMove, osStart, osChannel)),
+      h('div.card-head', h('h2', 'OS updates'), h('span.spacer'), h('div.card-actions', running ? osUpdate : null, osMove, osStart, osMenu)),
       osSummary,
-      h('p.faint', { style: { margin: '6px 0 0', fontSize: '12.5px' } }, 'Downloads on all nodes at once, then reboots them one at a time. The main node goes last.',
-        channels.length ? ` Channel${channels.length > 1 ? 's' : ''}: ${channels.join(', ')}.` : ''),
+      helpFold(h('p', 'Downloads on all nodes at once, then reboots them one at a time. Each one has to come back on the new image before the next one goes; the main node goes last.',
+        channels.length ? ` Channel${channels.length > 1 ? 's' : ''}: ${channels.join(', ')}.` : '')),
       progressList(progress.os, byId)),
     h('div.card.update-card',
-      h('div.card-head', h('h2', 'Container updates'), h('div.row', ctCheck, ctUpdate)),
+      h('div.card-head', h('h2', 'Container updates'), h('span.spacer'), h('div.card-actions', ctCheck, ctUpdate)),
       ctSummary,
       ctList,
-      h('p.faint', { style: { margin: '6px 0 0', fontSize: '12.5px' } }, 'Pulls newer images and recreates only what uses them. Data in volumes and bind mounts is kept.'),
+      helpFold(h('p', 'Pulls newer images and recreates only what uses them. Data in volumes and bind mounts is kept.')),
       progressList(progress.ct, byId)));
 }
 
-export function renderFleet(el, { nodes, rollout, refreshNodes, menuButton }) {
-  const grid = h('div.grid.nodes');
-  const panel = h('div');
+// The Nodes page: every node with its ⋯ menu, and Add node.
+export function renderNodes(el, { nodes, refreshNodes, menuButton }) {
   const sub = h('div.sub');
+  const body = h('div');
   const draw = () => {
     const list = nodes();
     const offline = list.filter((n) => !n.online).length;
     sub.textContent = `${list.length} node${list.length === 1 ? '' : 's'}` + (offline ? ` · ${offline} offline` : '');
-    clear(panel, list.length ? updatesPanel(list, rollout(), refreshNodes, draw) : null);
-    clear(grid, list.length ? list.map((n) => nodeCard(n, refreshNodes)) : h('div.card.empty', 'Loading…'));
+    clear(body, h('div.card.flush', nodeTable(list, { refreshNodes, manage: true })));
   };
   clear(el,
     h('div.page-head',
-      h('div.row', menuButton(), h('div', h('h1', 'All nodes'), sub)),
-      h('div.row',
-        h('button.btn', { onclick: refreshNodes, title: 'Refresh' }, icon('refresh', 15), 'Refresh'),
-        h('button.btn.primary', { onclick: () => addNodeDialog(refreshNodes) }, icon('plus', 15), 'Add node'))),
-    h('div.stack', panel, grid));
+      h('div.row', menuButton(), h('div', h('h1', 'Nodes'), sub)),
+      h('button.btn.primary', { onclick: () => addNodeDialog(refreshNodes) }, icon('plus', 15), 'Add node')),
+    body);
   draw();
   const onNodes = () => { if (!menuOpen()) draw(); };
   document.addEventListener('nodes', onNodes);

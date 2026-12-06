@@ -1,0 +1,43 @@
+services:
+  broker:
+    image: docker.io/library/redis:7
+    container_name: [[.Name]]_redis
+    restart: unless-stopped
+    volumes:
+      - ./redisdata:/data
+
+  db:
+    image: docker.io/library/postgres:17
+    container_name: [[.Name]]_db
+    restart: unless-stopped
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    depends_on:
+      - db
+      - broker
+    ports:
+      - "[[.Opt.port]]:8000"
+    volumes:
+      - ./data:/usr/src/paperless/data
+      - "[[.Opt.media]]:/usr/src/paperless/media"
+      - ./export:/usr/src/paperless/export
+      - "[[.Opt.consume]]:/usr/src/paperless/consume"
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBPASS: ${DB_PASSWORD}
+      PAPERLESS_SECRET_KEY: ${SECRET_KEY}
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      PAPERLESS_TIME_ZONE: [[.TZ]]
+      USERMAP_UID: [[.UID]]
+      USERMAP_GID: [[.GID]]

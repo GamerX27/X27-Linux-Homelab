@@ -74,13 +74,13 @@ channel stable --reboot    # switch and reboot right away
 ```
 
 The dashboard does the same on a node's **Updates** page, or for several nodes at once from
-**All nodes → Switch channel…**. The switch applies after the reboot. Your data, containers and
+**Nodes → Switch channel…**. The switch applies after the reboot. Your data, containers and
 settings stay; only the OS changes. To undo it, roll back (`sudo rpm-ostree rollback` or **Roll back** in the dashboard)
 before the next update.
 
 **Fedora 44 is end of life.** `stable` moved to Fedora 45, and the `:44` images get no more
 updates. A machine still on 44 says so in `channel` and on its **Updates** page (and gets an
-**end of life** badge on **All nodes**). Move it with `channel stable` or **Move to Fedora 45**,
+**end of life** badge on **Nodes**). Move it with `channel stable` or **Move to Fedora 45**,
 then reboot.
 
 <details>
@@ -131,6 +131,14 @@ Times can be 24-hour (`04:00`) or 12-hour (`4am`, `3:30 PM`). If the machine is 
 scheduled time, the check runs at the next boot. After the reboot, the machine checks that it
 came up on the new image.
 
+If an update doesn't boot — the machine freezes and its hardware watchdog resets it after
+2 minutes, or someone power-cycles it — the next boot goes back to the previous image by
+itself. The update is reported as failed (a Gotify message too), the previous image becomes
+the default again, and the build that didn't boot is skipped; the next build installs as
+usual. This covers updates run by the schedule, `autoupdate` and the dashboard, not a
+hand-run `rpm-ostree upgrade` and reboot. A machine without a hardware watchdog (most VMs)
+stays frozen until it's reset by hand; the fallback then applies all the same.
+
 ### Gotify messages
 
 Optional. With a [Gotify](https://gotify.net) server, you get a message before the machine
@@ -146,8 +154,8 @@ autoupdate gotify show                         # show the stored URL and token
 autoupdate gotify off
 ```
 
-Nothing is saved if the test message doesn't arrive. The dashboard's **System → Features** page can do
-the same.
+Nothing is saved if the test message doesn't arrive. The **Gotify messages** card on the dashboard's
+**Updates** tab can do the same.
 
 <details>
 <summary>Example update message</summary>
@@ -235,25 +243,177 @@ password. To use the terminal on a node, your user needs an account in `wheel` t
 
 ### What you can do
 
-**For all nodes (main page):** see every node with its version and channel, update the OS on
-several nodes at once, switch their channel, and update containers on all nodes.
+**The sidebar is the map.** Every feature has one place in it, and the pages that work on a
+single node — Docker (except Stacks), Files and System — share one layout: section pills, the
+section's tools, and a node picker on the far right. The picker is remembered once for the
+whole browser, so moving between these pages keeps the node; the `?node=<id>` in the address
+always wins, so links and reloads land where they point.
 
-**For each node:**
+- **Home:** every node at a glance, with what needs attention.
+- **Nodes:** every node with its version and channel: add, rename and remove nodes, update the
+  OS on several at once, switch their channel, and update containers on all of them.
+- **Docker:** **Stacks** shows every node's compose stacks and their containers, one section
+  per node, behind a single filter: start, stop, update, edit, remove, back up, move to another
+  node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available, with
+  logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors
+  and warnings highlighted, download. **Custom compose…** writes or edits a `compose.yml` on any
+  node from here, so no node has to be opened first. **Backups** (apps archived on a schedule or
+  now, kept per app), **Images** and **Volumes & networks** for cleanup, and **Engine** (the
+  Docker engine on or off) work on one node at a time.
+- **Files:** your home folder and network shares, like a desktop file manager: list or grid
+  view with image thumbnails, a sidebar with Home, the shares and folders you pin,
+  click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows,
+  Enter, Backspace, F2, Delete, Ctrl+A, Ctrl+C/X/V), and drag onto a folder or breadcrumb to
+  move (Ctrl to copy). Edit, upload, download, rename, delete, with the same permissions as
+  over SSH; compress to zip, tar.gz or tar.zst and extract (see what's inside first, then pick
+  where it goes and what happens to files that already exist), in the background with progress
+  and Cancel. The **Network shares** section mounts NFS and SMB shares from a NAS under
+  `/var/mnt` for your containers: add, test, mount, unmount, remove.
+- **System:** one node at a time: **General** (hostname, time zone, network time, and other
+  services like smartd and the QEMU guest agent on or off), **Network** (IPv4 per connection,
+  DHCP or static, gateway, DNS, undone after 2 minutes unless kept; the dashboard's addresses,
+  port and certificate fingerprint; the SSH server; NetBird — the virtual IP is under
+  [Cluster](#cluster)), **Users** (wheel and docker membership, login shell, password, lock,
+  add and delete, and the boot services that set them for every user), **Logs** (the system
+  journal, the kernel, or one service; filter, follow live, download), **Terminal** (a shell in
+  the browser, as your user; if the connection drops or you leave the page, the shell and what
+  runs in it keep going for 15 minutes, and the page reconnects with the output it missed), and
+  **Export & import** (every app's config plus the server's own settings in one file, and
+  restoring it here or on a new server).
+- **Updates:** the OS image across the fleet: which node has an update, and updating several at
+  once.
+- **Settings** holds the pages that belong to no single node, one menu on the left:
+  **Cluster** (a [virtual IP](#cluster) with two or more member nodes,
+  [shares mounted on every node](#cluster-shares), and
+  [high-availability apps](#high-availability-apps) that run wherever the virtual IP is),
+  **Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
+  node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
+  worked), and **Account** (picture, theme, logging out). Your sidebar picture comes from
+  [Gravatar](https://gravatar.com): click your name (opens **Settings → Account**) and pick
+  **Change…**. Only a hash of your email is stored.
 
-| Tab | What's on it |
-|---|---|
-| Overview | CPU, memory, disks, network, temperatures, uptime, OS version |
-| Updates | Current OS image, available update, last update and its log; update, reboot or roll back. The release channel, and switching it |
-| Docker | Your apps (compose stacks) and their containers: start, stop, update, edit, logs, remove. Plus images, volumes and networks for cleanup |
-| Files | **Files:** your home folder: browse, edit, upload, download, rename, delete, with the same permissions as over SSH. **Network shares:** NFS and SMB shares from a NAS, mounted under `/var/mnt` for your containers: add, test, mount, unmount, remove |
-| Backup | **Backups:** apps archived on a schedule or now, kept per app. **Export & import:** every app's config plus the server's own settings in one file, and restoring it here or on a new server |
-| Terminal | A shell in the browser, as your user |
-| System | **Settings:** hostname, time zone, network time, reboot and shut down; IPv4 per connection (DHCP or static, gateway, DNS), undone after 2 minutes unless kept; the dashboard's port, addresses and certificate fingerprint. **Users:** wheel and docker membership, login shell, password, lock, add and delete. **Features:** automatic updates, Gotify messages, NetBird, and turning services (SSH, smartd, Docker…) on or off. **Logs:** the system journal, the kernel, or one service; filter, follow live, download |
+**For each node:** the page holds **Overview** (CPU, memory, disks, network, temperatures,
+uptime, OS version) and **Updates** (the current OS image, an available update, the last
+update and its log; update or roll back, **automatic updates** on a schedule, **Gotify
+messages** about updates and failed backups, and the release channel), plus shortcut buttons to
+that node's Docker, Files, System and Terminal. The title bar's **⋯** menu reboots or shuts
+the node down.
 
-Each sub-tab has its own address, like `#/n/<node>/system/logs`, so a reload stays on it.
+Each hub section has its own address, like `#/system/logs?node=<node>`, so a reload stays on
+it. Old addresses (the node tabs, Backup, Storage, System → Settings, Features, Activity) still
+lead to where those pages went.
 
-Your sidebar picture comes from [Gravatar](https://gravatar.com): click your name and enter
-your email. Only a hash of it is stored.
+### Cluster
+
+The **Cluster** page (under Settings) holds settings that belong to no single node. It's on the
+main node (a member standing in for it shows it too, read-only).
+
+#### Virtual IP
+
+One extra address on your LAN that reaches the dashboard, and your
+[HA apps](#high-availability-apps), whichever node is up. Pick a free address in the same
+subnet as the members, and **two or more member nodes** in priority order. The first member
+that's up holds the address; if it, or its dashboard, stops, the next one takes it within a few
+seconds (VRRP through keepalived, unicast between the members).
+
+- The main node doesn't have to be a member. Then the address lives only on other nodes, and
+  whichever holds it shows the full dashboard there.
+- A member that holds the address while it isn't the main node *stands in*: it serves the
+  dashboard with the main node's certificate and the paired nodes, API tokens and cluster
+  settings the main node last copied to it (every minute, to every member). Changes made there
+  aren't kept. Logins are checked on that node, so your user needs an account there too.
+  Taking the address, giving it up or failing restarts that member's dashboard (to stand in,
+  or to stop); the health check passes while it comes back up, so the address can't flap
+  between members — each move restarts a dashboard, which is what the check would otherwise
+  see as an outage. A dashboard that never comes back still loses the address after two
+  minutes.
+- **Move back to the first member by itself** (failback) is off by default once there are HA
+  apps: moving back on its own would restart a replicated app on an out-of-date copy. Use
+  **Move virtual IP here** on a member instead: the HA apps stop where they run, replicated
+  ones send a final copy, every other member gives the address up, and the apps start on the
+  new holder.
+- Members must be paired by their IPv4 address. Setting the address up makes the main node's
+  certificate again so it includes it; browsers and MCP clients see a new fingerprint once.
+- A virtual IP set up before the Cluster page (main node + standby) becomes a cluster virtual
+  IP with those two members when the main node starts.
+
+#### Cluster shares
+
+**Shared storage** is one NFS or SMB share mounted at the same `/var/mnt/<name>` on **every
+node** (including nodes paired later) or on the nodes you pick. The main node adds it to each
+node's [Network shares](#network-shares), where it shows as **Managed by Cluster** and can only
+be changed here. Each node tests the share before mounting it; the page shows the result per
+node, and a node that was off gets it when it's back (checked every 5 minutes and when a node
+is paired). **Docker waits for this share at boot** is on by default.
+
+Because the path is the same everywhere, a compose file works on any node:
+
+```yaml
+services:
+  jellyfin:
+    image: jellyfin/jellyfin
+    volumes:
+      - ./config:/config              # local, or replicated if it's an HA app
+      - /var/mnt/media:/media:ro      # cluster share "media", mounted on every node
+    ports: ["8096:8096"]
+```
+
+Moving Jellyfin, or failing it over, only carries `./config`; the media stays on the NAS.
+Moving an app to a node that doesn't have a `/var/mnt/<name>` it uses is refused. The stack
+editor's **Insert share path** adds the line for a share.
+
+#### High-availability apps
+
+An HA app runs on whichever member holds the virtual IP. If that node goes offline, the next
+member starts it. Make one from the Cluster page or a stack's **⋯ → Make highly available…**
+(on the node that holds the virtual IP). Where its data is, per app (shared, replicated or
+synced):
+
+- **Shared:** all its data is on cluster shares mounted on every member (bind mounts under
+  `/var/mnt/<share>`, or NFS volumes). Failover is instant. The dashboard refuses this mode and
+  lists what's on a node's own disk otherwise. A lock file on the share
+  (`/var/mnt/<share>/.x27-ha/<app>.lock`, refreshed every 10 s) keeps two nodes from running it
+  at once when they can't see each other: a node waits until another node's lock is 30 s old.
+- **Replicated:** its folder and named volumes are copied from the node running it to the other
+  members every interval (default 15 minutes), paused for a moment while the copy is taken. A
+  failover can lose up to one interval of changes. A node taking over first asks the others
+  whether one ran it after its copy, and gets the final copy from there if so; if nobody
+  answers, it starts from its own copy and says how old it is.
+
+- **Synced:** like replicated, but only the files that changed travel, every 10 seconds to an
+  hour (default 30 seconds). The node running the app sends its file list, each member says
+  which files it lacks or has different, and only those are sent, with the list so deleted files
+  go too. Changed files land through a rename, so a member never has half a file. Small changes
+  are sent with the app paused for a moment; the first sync sends everything while it runs. A
+  failover can lose up to one interval; a node taking over first gets the last changes from the
+  node that ran it, if it answers. This suits apps with more data than you'd copy whole, like
+  Jellyfin's `config` (keep the media itself on a cluster share).
+
+**Ports only on the virtual IP** publishes the app's ports on that address only, so it isn't
+reachable on the nodes' own addresses. Nothing is blocked by a firewall; the ports just aren't
+published there.
+
+The dashboard never edits your `compose.yml`. It writes `compose.x27-ha.yml` next to it
+(`restart: on-failure`, so Docker doesn't start the app at boot on a node without the virtual
+IP, and the ports on the virtual IP) and a `.x27-ha` marker, and copies `compose.yml` and
+`.env` to every member, again every 5 minutes after you edit it. On a node without the virtual
+IP the stack shows **HA · standby copy**, Start is refused, and `docker-compose-update` skips
+it. HA apps need Docker Compose 2.24 or newer.
+
+### Moving an app to another node
+
+On **Docker**, a stack's **⋯ → Move to another node…** moves it with its folder
+(`~/docker/<app>`) and the named Docker volumes it uses. The dialog first checks both nodes:
+how much it copies, that there's room, that the folder, volumes and ports are free on the new
+node, and what won't come along (bind mounts outside the app's folder, unnamed volumes, volumes
+of other drivers).
+
+The app is stopped while it's copied. The main node streams it straight from one node to the
+other, without storing it. Then the app is started on the new node, and its containers are
+checked to see that they keep running. If it doesn't start there, the copy on the new node is
+removed and the app is started again where it was. The old copy is left stopped and marked
+**moved to …**. Remove it once the new one works, or tick **Delete it … once it runs** to have
+it removed for you. A move in progress is lost if the main node's dashboard restarts.
 
 ### Apps (compose stacks)
 
@@ -261,8 +421,27 @@ An app is a folder in `~/docker/<name>/` with a `compose.yml`, the same folders
 `docker-compose-update` uses. The Docker page also shows compose projects running from other
 places.
 
-- **New app:** name it and write the `compose.yml` (and an optional `.env`). Start blank or
-  from a **preset** in [X27/Docker-X27-Composes](https://codeberg.org/X27/Docker-X27-Composes).
+- **Install app:** pick one of the built-in apps (Jellyfin, Immich, Home Assistant, Paperless-ngx,
+  Vaultwarden, Nextcloud, the *arr apps and more) from a grid with icons and descriptions, choose the node,
+  ports and folders (network shares are suggested), and install. Nothing is fetched from an outside
+  catalog: the apps live in `dashboard/internal/catalog/apps/`, one folder per app.
+  - **Hardware acceleration:** the node's GPUs are detected the way
+    [jellyfin-hw-transcoding.sh](https://github.com/serversathome/ServersatHome) does (render nodes
+    under `/sys/class/drm`, the groups that own them, Docker's `nvidia` runtime). Jellyfin (the
+    linuxserver image) gets the GPU and a ready `encoding.xml`: Intel QuickSync with full HDR tone
+    mapping through linuxserver's `jellyfin-opencl-intel` mod, AMD VA-API, or NVIDIA NVENC with CUDA
+    tone mapping. Immich gets the GPU for transcoding and runs machine learning on it (OpenVINO on Intel,
+    CUDA on NVIDIA); turn on hardware transcoding in Immich's admin settings afterwards.
+  - Ports that are already in use are refused before anything is written. Passwords the app needs
+    are generated and kept in its `.env`.
+  - The **\*arr stack** installs qBittorrent, Prowlarr, FlareSolverr, Sonarr, Radarr, Bazarr and
+    Seerr together, sharing one data folder in the TRaSH layout (`torrents/` and `media/`), so
+    finished downloads are hardlinked instead of copied.
+  - Installing shows each step live: the image downloads with a progress bar, starting the
+    containers, and checking that they stay up, with the log in the same dialog. Hiding it
+    doesn't stop anything; the app's row keeps showing the progress.
+  - **Custom compose…** on the Docker page is the plain editor: write or paste your own `compose.yml`
+    and pick the node it goes on.
 - **Saving** checks the file with `docker compose config` first and keeps the old version as
   `compose.yml.bak`.
 - **Pull & recreate** and **Update** get newer images and recreate the containers. Data in
@@ -271,17 +450,14 @@ places.
 - **Remove** runs `docker compose down`. Named volumes are kept, and the folder too unless you
   tick **Also delete the folder**.
 
-To use another preset repository, set `PRESETS_REPO=https://host/owner/repo` in
-`/etc/dashboard.conf`. It needs the same `Composes/<name>/compose.yml` layout.
-
 ### Export & import
 
-**Backup → Export & import** puts a whole server in one `.tar.gz`:
+**System → Export & import** puts a whole server in one `.tar.gz`:
 
 - `docker/`: every app in `~/docker` with the files at the top of its folder (`compose.yml`,
   `.env` and so on, up to 1 MiB each). Tick apps to add their data (the whole folder) too;
   running ones are stopped while it's copied, then started again. Named volumes aren't included.
-- `server.json`, with the parts you tick: **dashboard settings** (port, compose presets, the
+- `server.json`, with the parts you tick: **dashboard settings** (port, the
   backup schedule, and on the main node the paired nodes and API tokens), **network shares**
   (with their SMB passwords), **updates & Gotify** (the schedule, the Gotify server and token,
   which services are on), and **network & host** (hostname, time zone, NTP, IPv4 per connection).
@@ -294,7 +470,7 @@ paired nodes' tokens. Keep it somewhere safe.
 (one that's already in `~/docker` is skipped unless you tick **Replace**, which writes the
 exported files over it and keeps the rest), whether to start them, and which server settings
 to apply. Network & host is off by default; an IPv4 change from it is undone after 2 minutes
-unless you keep it under System → Settings. The import runs in the background with a log, like
+unless you keep it on the System → Network page. The import runs in the background with a log, like
 a backup. Files can't be written outside `~/docker`, symlinks are recreated as they were, and
 files the exporting user owned become yours.
 
@@ -331,6 +507,7 @@ services:
   page shows **Failed** with the reason under **⋯ → Logs**.
 - **Remove** unmounts it and deletes the mount and its stored password. The files on the server
   aren't touched. Unmounting fails while containers use the share: stop them first.
+- To mount the same share on several nodes, add it as a [cluster share](#cluster-shares).
 
 <details>
 <summary>Where things are stored</summary>
@@ -356,7 +533,11 @@ page:
 3. If a node fails, the update stops there. You choose **Reboot the rest** or **Leave them for
    later**.
 
-The update keeps going if you close the page, and survives the main node's own reboot.
+The update keeps going if you close the page, and survives the main node's own reboot. When
+the main node reboots, a [cluster member](#cluster) holding the virtual IP answers the
+dashboard's address with its own empty update and no session; the update page keeps the real
+update on screen, says who holds the address, and carries on by itself when the main node is
+back. Reloading or leaving the page in that window lands on the login page until then.
 
 ### Commands
 
@@ -369,7 +550,7 @@ dashboard port 9443     # change the port (default 9090)
 dashboard disable
 ```
 
-`status` and `port` are also on each node's **System → Settings** page, and a paired node's port under
+`status` and `port` are also on each node's **System → Network** page (Dashboard access), and a paired node's port under
 **⋯ → Change port…** on the main page (the main node then follows it).
 
 Settings are in `/etc/dashboard.conf`; certificate, nodes, sessions and API tokens in
@@ -390,14 +571,15 @@ services, NetBird, users, backups and network shares. Depending on the token's a
 stop and update apps, and install OS updates or reboot.
 
 There are no tools for files, the terminal or secrets: Gotify tokens, `.env` values and
-passwords never reach a model. Changes go through the same checks as the dashboard, and the
-journal (`journalctl -u dashboard`) logs each one with the token's name.
+passwords never reach a model. Changes go through the same checks as the dashboard, and
+**Activity** under Settings (and the journal, `journalctl -u dashboard`) records each one with
+the token's name.
 
 | Access | Can |
 |---|---|
 | read | Look only: status, logs, updates, compose files |
 | operate | Also start, stop, restart and update apps and containers, run backups |
-| admin | Also OS updates, reboots, channel, services, users' groups, editing and removing apps, mounting and unmounting network shares |
+| admin | Also OS updates, reboots, channel, services, users' groups, editing, removing and moving apps between nodes, mounting and unmounting network shares |
 
 
 Under **Integrations**, create a token (it's shown once). The page then shows every command
@@ -407,16 +589,19 @@ below with the server's name, address and token filled in.
 has to trust it first:
 
 1. Download the certificate from the Integrations page (or `https://<main>:9090/ca.pem`), check
-   its fingerprint against System → Settings → Dashboard, and keep it somewhere permanent:
+   its fingerprint against System → Network → Dashboard access, and add it to one bundle that holds
+   every dashboard's certificate. Run the `cat` again whenever you add or replace a certificate:
    ```sh
-   mkdir -p ~/.config/homelab
-   mv ~/Downloads/homelab-<host>.pem ~/.config/homelab/
+   mkdir -p ~/.config/homelab/certs
+   mv ~/Downloads/homelab-<host>.pem ~/.config/homelab/certs/
+   cat ~/.config/homelab/certs/*.pem > ~/.config/homelab/homelab-ca.pem
    ```
-2. Trust it in every terminal. `NODE_EXTRA_CA_CERTS` is read when Claude Code starts and holds
-   one file; for several dashboards, `cat` their certificates into one.
+2. Trust the bundle in every terminal. `NODE_EXTRA_CA_CERTS` is read when Claude Code starts and
+   holds one file, which is why it points at the bundle and not at one dashboard's certificate.
+   This is needed only once, however many dashboards you add:
    ```sh
-   echo 'export NODE_EXTRA_CA_CERTS=~/.config/homelab/homelab-<host>.pem' >> ~/.bashrc  # bash/zsh
-   set -Ux NODE_EXTRA_CA_CERTS ~/.config/homelab/homelab-<host>.pem                       # fish
+   echo 'export NODE_EXTRA_CA_CERTS=~/.config/homelab/homelab-ca.pem' >> ~/.bashrc  # bash/zsh
+   set -Ux NODE_EXTRA_CA_CERTS ~/.config/homelab/homelab-ca.pem                       # fish
    ```
 3. Add the server for every folder (`--scope user`; without it, it only exists in the folder you
    ran the command in):
@@ -425,13 +610,16 @@ has to trust it first:
      --header "Authorization: Bearer x27hl_…"
    ```
 4. Start Claude Code from a new terminal and check `/mcp`. `UNABLE_TO_VERIFY_LEAF_SIGNATURE`
-   means the certificate isn't trusted yet (step 2); `401` means the token is wrong or cut off
-   (remove the server and add it again).
+   means the certificate isn't trusted yet: `grep -c BEGIN $NODE_EXTRA_CA_CERTS` should count one
+   per dashboard, and if the file is missing Node ignores it without saying so in `/mcp` (steps
+   1–2). A terminal opened before step 2, and a Claude Code started from it, keep the old value:
+   quit Claude Code and start it from a new terminal. `401` means the token is wrong or cut off (remove the server and add it again).
 
 **LM Studio, Claude Desktop, Cursor** and other desktop apps are started from the menu, where
 `NODE_EXTRA_CA_CERTS` isn't set, and a remote `url` entry has nowhere to put it. Run the server
 through the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge instead, which needs
-Node.js on that computer. The PEM path must be absolute (`~` isn't expanded in `env`):
+Node.js on that computer. It uses the same `homelab-ca.pem` bundle, with an absolute path (`~`
+isn't expanded in `env`):
 
 ```json
 {
@@ -441,7 +629,7 @@ Node.js on that computer. The PEM path must be absolute (`~` isn't expanded in `
       "args": ["-y", "mcp-remote", "https://192.168.1.10:9090/mcp", "--header", "Authorization:${AUTH_HEADER}"],
       "env": {
         "AUTH_HEADER": "Bearer x27hl_…",
-        "NODE_EXTRA_CA_CERTS": "/home/you/.config/homelab/homelab-<host>.pem"
+        "NODE_EXTRA_CA_CERTS": "/home/you/.config/homelab/homelab-ca.pem"
       }
     }
   }
@@ -473,7 +661,7 @@ netbird status
 ```
 
 It stays connected across reboots and updates. `sudo netbird down` disconnects, and
-`sudo systemctl disable --now netbird` turns it off. The dashboard's **System → Features** page does all
+`sudo systemctl disable --now netbird` turns it off. The dashboard's **System → Network** page does all
 of this too: turn it on, connect with a setup key or a browser login, see the peers, disconnect.
 
 Settings go in `/etc/sysconfig/netbird`, state is in `/var/lib/netbird`, logs with
@@ -542,5 +730,5 @@ reboot, done). `DASHBOARD_FAKE_OS=fail` makes it come back on the old image.
 `DASHBOARD_FAKE_STORAGE=1 dashboard serve --dev` keeps network share mounts in memory, so the page
 works without root or a NAS. A test against the server `fail.example` fails.
 
-`DASHBOARD_FAKE_NETWORK=1 dashboard serve --dev` fakes one wired connection for the Network
-card on System → Settings, with the same 2-minute revert.
+`DASHBOARD_FAKE_NETWORK=1 dashboard serve --dev` fakes one wired connection for the
+System → Network page, with the same 2-minute revert.

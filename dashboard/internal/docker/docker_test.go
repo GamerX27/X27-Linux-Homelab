@@ -1,10 +1,14 @@
 package docker
 
 import (
+	"encoding/json"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestDemux(t *testing.T) {
@@ -68,5 +72,28 @@ func TestPlanUpdates(t *testing.T) {
 	}
 	if len(pl.Standalone) != 1 || pl.Standalone[0].ID != "6" {
 		t.Fatalf("standalone: %+v", pl.Standalone)
+	}
+}
+
+// InfoTimeout honours its deadline instead of waiting out a busy dockerd.
+func TestInfoTimeout(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "docker.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(time.Second)
+		json.NewEncoder(w).Encode(Info{ContainersRunning: 1, Containers: 1})
+	}))
+	c := NewAt(sock)
+	start := time.Now()
+	if _, err := c.InfoTimeout(100 * time.Millisecond); err == nil {
+		t.Fatal("the deadline wasn't honoured")
+	}
+	if d := time.Since(start); d > 900*time.Millisecond {
+		t.Fatalf("InfoTimeout waited %v", d)
 	}
 }

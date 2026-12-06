@@ -1,0 +1,38 @@
+{
+  "name": "Immich",
+  "category": "Photos",
+  "description": "Back up photos and videos from your phone and browse them like Google Photos, with face recognition, maps and smart search.",
+  "website": "https://immich.app",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "2283"
+    },
+    {
+      "id": "library",
+      "label": "Photo library",
+      "kind": "folder",
+      "default": "./library",
+      "help": "Where uploaded photos and videos are kept. Can be a network share; the database always stays on this node."
+    },
+    {
+      "id": "dbpass",
+      "label": "Database password",
+      "kind": "secret",
+      "advanced": true,
+      "help": "Leave empty to generate one."
+    }
+  ],
+  "webPort": "port",
+  "gpu": {
+    "use": "Video transcoding, and on Intel (OpenVINO) and NVIDIA (CUDA) also face recognition and smart search.",
+    "vendors": [
+      "intel",
+      "amd",
+      "nvidia"
+    ]
+  },
+  "notes": "Open Immich and create the admin account. Install the Immich phone app and point it at this address to back up your photos.[[if .GPU]]\n\nThe GPU ([[.GPU.Name]]) is handed to Immich[[if ne .GPU.Vendor \"amd\"]], and machine learning already runs on it ([[if eq .GPU.Vendor \"intel\"]]OpenVINO[[else]]CUDA[[end]])[[end]]. To use it for video too, go to Administration → Settings → Video transcoding → Hardware acceleration, choose [[if eq .GPU.Vendor \"intel\"]]Quick Sync[[else if eq .GPU.Vendor \"amd\"]]VAAPI[[else]]NVENC[[end]], turn on Hardware decoding and save.[[end]]"
+}

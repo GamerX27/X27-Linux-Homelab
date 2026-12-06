@@ -1,0 +1,19 @@
+{
+  "name": "Prowlarr",
+  "category": "Downloads",
+  "description": "Manages your indexers in one place and syncs them to Sonarr and Radarr.",
+  "website": "https://prowlarr.com",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "9696"
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "config"
+  ],
+  "notes": "Open Prowlarr and set up authentication when it asks."
+}

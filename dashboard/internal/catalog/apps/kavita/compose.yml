@@ -1,0 +1,12 @@
+services:
+  kavita:
+    image: jvmilazz0/kavita:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:5000"
+    environment:
+      - TZ=[[.TZ]]
+    volumes:
+      - ./config:/kavita/config
+      - "[[.Opt.library]]:/library"

@@ -116,6 +116,10 @@ type UpdateJob struct {
 
 func (j *UpdateJob) Running() bool { return j.FinishedAt == 0 }
 
+// maxUpdateLogLines is how much of an update's output is kept: the newest lines, which is
+// what the log view shows anyway.
+const maxUpdateLogLines = 2000
+
 // Updater compares each image's local digest with the registry's, the same way
 // docker-compose-update does (docker buildx imagetools inspect), without pulling.
 type Updater struct {
@@ -156,6 +160,10 @@ func (u *Updater) logf(format string, a ...any) {
 	}
 	u.mu.Lock()
 	u.log = append(u.log, s)
+	// The log is served whole on every poll of a long update, so the oldest lines go.
+	if n := len(u.log); n > maxUpdateLogLines {
+		u.log = append(u.log[:0:0], u.log[n-maxUpdateLogLines:]...)
+	}
 	u.mu.Unlock()
 }
 

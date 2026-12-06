@@ -11,6 +11,9 @@
 # "Already up to date" sends nothing, and neither does a cancelled update: stopping the unit
 # (the dashboard's Cancel) or `rpm-ostree cancel` ends it as "cancelled", and the next run
 # starts over.
+# Before the reboot --apply arms the boot fallback (/usr/libexec/x27-boot-fallback): if the new
+# image doesn't boot, the boot after goes back to the old one. --verify then makes the old
+# image the default again and lists the new one in bad-images, so stage skips it.
 set -euo pipefail
 
 NOTIFY=/usr/libexec/autoupdate-notify
@@ -175,6 +178,22 @@ reboot_message() {
   echo "$message"
 }
 
+# Images (digests) this node rebooted into and came back from on the old image, one per line,
+# newest last. stage skips them, so a build that doesn't boot here isn't tried every night;
+# the next build has a new digest and is installed as usual. Delete the file to try again.
+BAD="$DIR/bad-images"
+
+is_bad() {
+  [[ -n "$1" && -f "$BAD" ]] && grep -qxF "$1" "$BAD"
+}
+
+# remember_bad <digest>: adds it, keeping the last 20.
+remember_bad() {
+  [[ -n "$1" ]] || return 0
+  { grep -vxF "$1" "$BAD" 2>/dev/null || true; echo "$1"; } | tail -n 20 >"$BAD.tmp"
+  mv "$BAD.tmp" "$BAD"
+}
+
 # Records the staged deployment as the update's target.
 record_staged() {
   set_state staged \
@@ -225,6 +244,12 @@ stage() {
     set_state uptodate
     return 0
   fi
+  if is_bad "$(deployment staged '."container-image-reference-digest"')"; then
+    echo "Skipping $(describe staged): this image didn't boot on ${host} before. A newer build is installed as usual." | tee -a "$LOG"
+    rpm-ostree cleanup --pending 2>&1 | tee -a "$LOG" || true
+    set_state uptodate
+    return 0
+  fi
   record_staged
   echo "Staged $(describe staged)." | tee -a "$LOG"
 }
@@ -248,6 +273,8 @@ apply() {
   message="$(reboot_message)"
   echo "$message" | tee -a "$LOG"
   set_state rebooting bootId "$(boot_id)"
+  # If the new image doesn't boot, the boot after goes back to this one (x27-boot-fallback).
+  /usr/libexec/x27-boot-fallback arm 2>&1 | tee -a "$LOG" || echo "The boot fallback couldn't be armed." | tee -a "$LOG"
   notify 5 "Updating ${host}: $(describe staged)" "$message"
   sync
   systemctl reboot
@@ -270,6 +297,14 @@ verify() {
         notify 5 "Updated ${host}" "Now running $(describe booted)."
       elif [[ "$phase" == rebooting ]]; then
         msg="${host} came back on $(describe booted), not the update to $(jq -r '.toName // .to // "the new image"' <<<"$st")."
+        # The new image didn't boot: the boot fallback or someone at the GRUB menu picked the
+        # old one. Make the booted image the default again, or a plain reboot (a power cut)
+        # tries the broken one, and skip that image from now on.
+        if [[ "$(jq -r '.deployments[0].booted // false' <<<"$status")" != true ]]; then
+          rpm-ostree rollback 2>&1 | tee -a "$LOG" || true
+        fi
+        remember_bad "$(jq -r '.targetDigest // empty' <<<"$st")"
+        msg+=" It's the default again, and that image is skipped from now on; the next build is installed as usual."
         set_state failed bootId "$(boot_id)" finishedAt "$(date +%s)" error "$msg"
         echo "$msg" | tee -a "$LOG"
         notify 8 "Update failed on ${host}" "$msg"

@@ -1,19 +1,17 @@
-import { h, clear, bytes, busy, confirmAction, modal, toast, icon, pct, when, menu, menuOpen, modalOpen, showLiveLog } from '../ui.js';
+import { h, clear, bytes, busy, confirmAction, modal, toast, icon, pct, when, menu, menuOpen, modalOpen, showLiveLog, ago, table,
+  card, loadingCard, errorNotice, emptyState } from '../ui.js';
+import * as mainApi from '../api.js';
 import { openStackEditor, showStackLog, STACK_ACTION, stackJobRunning, stackJobLine, stackJobResult } from './stackeditor.js';
 import { backupNow } from './backup.js';
+import { logView, guessLevel } from '../lineview.js';
+import { moveStackDialog, showMove, runningMoves } from './move.js';
+import { makeHADialog, openHAApp } from './cluster.js';
+import { featureCards } from './features.js';
 
-const SECTIONS = ['Apps', 'Images', 'Storage'];
 const PROJECT = 'com.docker.compose.project';
 
 function stateClass(s) {
   return s === 'running' ? 'good' : s === 'restarting' || s === 'paused' ? 'warn' : s === 'dead' ? 'crit' : 'idle';
-}
-
-function ago(unix) {
-  const d = (Date.now() / 1000 - unix);
-  if (d < 3600) return `${Math.round(d / 60)} min ago`;
-  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
-  return `${Math.round(d / 86400)} d ago`;
 }
 
 const cname = (c) => c.Names?.[0]?.replace(/^\//, '') || c.Id.slice(0, 12);
@@ -33,7 +31,7 @@ const ctActive = (c) => c.State === 'running' || c.State === 'restarting' || c.S
 
 // Host to open published ports on: the page's own host for the main node, the node's
 // address for paired nodes.
-function portHost(node) {
+export function portHost(node) {
   if (!node || node.local || node.id === 'local') return location.hostname;
   if (!node.address) return null; // not known yet: show ports without links
   const m = node.address.match(/^\[([^\]]+)\]/);
@@ -100,38 +98,76 @@ export function showUpdateLog(api, title = 'Update log') {
   });
 }
 
-export function renderDocker(el, { api, node, getNode, refreshNodes }) {
-  let section = 'Apps', timer, stopped = false;
+// One node's stacks on the Docker page, which lists every node. view: { filter (a shared filter
+// input), onlyUpdates () → bool, hideStandby (leave out HA copies that run elsewhere),
+// onCount (shown, total) }. Compact: the update strip shows only when there's something to act
+// on, in one line, and the "new stacks go in" hint is left out.
+export const renderNodeApps = (el, ctx) => renderDocker(el, { ...ctx, compact: true }, 'Apps');
+export const renderDockerImages = (el, ctx) => renderDocker(el, ctx, 'Images');
+export const renderDockerVolumes = (el, ctx) => renderDocker(el, ctx, 'Volumes');
+
+// An HA app as this row shows it. The API puts the cluster watcher's own state on the stack
+// (haState/haDetail/haLock), so the row can say what the app is doing instead of leaving it to
+// the reader to guess from the container count. An older node sends the marker alone, and the
+// marker alone still says whether this is the copy that runs.
+function haInfo(s) {
+  if (!s?.ha) return null;
+  const here = !!s.ha.here;
+  const st = s.haState || '';
+  const copy = s.haReplicaAt ? `copy ${ago(s.haReplicaAt)}` : '';
+  const detail = [s.haDetail, s.haLock ? `lock: ${s.haLock}` : ''].filter(Boolean).join(' · ') || null;
+  const runHere = 'High-availability app: it runs here because this node holds the virtual IP.';
+  if (st === 'running') return { cls: 'good', label: 'HA · running here', title: runHere, detail, busy: null };
+  if (st === 'starting' || st === 'stopping') {
+    const what = st === 'starting' ? 'Starting…' : 'Stopping…';
+    return { cls: 'warn', label: `HA · ${st}`, title: `${runHere} ${what}`, detail, busy: what };
+  }
+  if (st === 'waiting') return { cls: 'warn', label: 'HA · waiting', title: 'Waiting before it starts here.', detail, busy: 'Waiting…' };
+  if (st === 'failed') return { cls: 'crit', label: 'HA · failed', title: detail || 'The app failed to start here.', detail, busy: 'Failed' };
+  if (st === 'missing') return { cls: 'warn', label: 'HA · not on this node', title: 'This node has no copy of the app yet.', detail, busy: null };
+  if (here) return { cls: 'idle', label: 'HA · stopped here', title: 'High-availability app: this node holds the virtual IP, but the app is stopped.', detail, busy: null };
+  const why = 'High-availability app: this is the standby copy. It starts here if this node takes over the virtual IP.';
+  return { cls: '', label: `HA · standby${copy ? ` · ${copy}` : ''}`, title: `${why}${detail ? ` ${detail}` : ''}`,
+    detail, busy: null, standby: true };
+}
+
+function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compact }, section) {
+  let timer, stopped = false;
   let watching = null, dismissed = null; // job IDs: the one to toast when it ends, the hidden result
   const stackWatch = new Set(); // stack job IDs started here, toasted when they end
   const stackDismissed = new Set(); // stack job IDs whose result was dismissed
   const pendingCt = new Map(); // container ID → what is being done to it ("Stopping")
   const data = {};
+  const moveOf = (name) => (data.moves || []).find((m) => m.stack === name && (m.from === node.id || m.to === node.id));
+  const moveLine = (m) => {
+    const where = m.from === node.id ? `Moving to ${m.toName}` : `Moving in from ${m.fromName}`;
+    if (m.phase === 'copying') return `${where} · ${m.total ? Math.min(99, Math.round(m.done / m.total * 100)) : 0}%`;
+    return `${where} · ${{ starting: 'starting', verifying: 'checking', finishing: 'finishing' }[m.phase] || m.phase}…`;
+  };
   const expanded = new Map(); // group key → open? (only once the user toggled it)
   const body = h('div.stack');
-  const nav = h('div.seg', { role: 'tablist' });
-  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
-  const newStackBtn = h('button.btn.primary', { onclick: () =>
-    openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }) }, icon('plus', 15), 'New stack');
+  const filter = view?.filter || h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
+  const onFilter = () => { if (data.containers) draw(); };
+  if (view?.filter) view.filter.addEventListener('input', onFilter);
+  const newStackBtn = h('a.btn.primary', { href: `#/docker/install?node=${encodeURIComponent(node?.id || 'local')}` }, icon('plus', 15), 'Install app');
+  const customBtn = h('button.btn', { onclick: () => openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }),
+    title: 'Write or paste your own compose.yml' }, 'Custom compose…');
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
-  clear(el, h('div.stack',
-    h('div.row', nav, h('span.spacer'), filter, refreshBtn, newStackBtn),
-    body));
-
-  function drawNav() {
-    clear(nav, SECTIONS.map((s) => h('button.seg-btn', { role: 'tab', 'aria-selected': String(s === section), class: s === section ? 'active' : '',
-      onclick: () => { section = s; filter.value = ''; drawNav(); clear(body, h('div.card.empty', 'Loading…')); load(); } }, s)));
-    newStackBtn.classList.toggle('hidden', section !== 'Apps');
-  }
+  const toolEls = [view?.filter ? null : filter, refreshBtn, section === 'Apps' ? customBtn : null, section === 'Apps' ? newStackBtn : null];
+  // On the Docker page the page has the filter, Compose and Install app, and each node
+  // refreshes on its own.
+  if (compact) clear(el, body);
+  else if (tools) { clear(tools, toolEls); clear(el, body); }
+  else clear(el, h('div.stack', h('div.row', h('span.spacer'), toolEls), body));
 
   async function load() {
     clearTimeout(timer);
     const sec = section;
     try {
       if (sec === 'Apps') {
-        const [stacks, containers, updates] = await Promise.all([
-          api.get('/docker/stacks'), api.get('/docker/containers'), api.get('/docker/updates')]);
-        Object.assign(data, { stacks, containers, updates });
+        const [stacks, containers, updates, moves] = await Promise.all([
+          api.get('/docker/stacks'), api.get('/docker/containers'), api.get('/docker/updates'), runningMoves()]);
+        Object.assign(data, { stacks, containers, updates, moves });
         for (const sj of stacks.jobs || []) {
           if (!stackWatch.has(sj.id) || stackJobRunning(sj)) continue;
           stackWatch.delete(sj.id);
@@ -152,11 +188,11 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         const [volumes, networks] = await Promise.all([api.get('/docker/volumes'), api.get('/docker/networks')]);
         Object.assign(data, { volumes, networks });
       }
-      if (sec !== section || stopped) return;
+      if (stopped) return;
       draw();
     } catch (e) {
-      if (sec !== section || stopped) return;
-      clear(body, h('div.notice.warn', e.message));
+      if (stopped) return;
+      clear(body, errorNotice(e));
     }
     schedule();
   }
@@ -170,7 +206,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     timer = setTimeout(() => {
       if (menuOpen() || modalOpen()) schedule();
       else load();
-    }, jobRunning(data.updates?.job) || stackJobs().some(stackJobRunning) || pendingCt.size ? 2000
+    }, jobRunning(data.updates?.job) || stackJobs().some(stackJobRunning) || pendingCt.size || data.moves?.length ? 2000
       : data.updates?.checking ? 3000 : 5000);
   }
 
@@ -186,7 +222,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     host = portHost(getNode?.() || node);
     if (section === 'Apps') drawApps();
     else if (section === 'Images') drawImages();
-    else drawStorage();
+    else drawVolumes();
   }
 
   // ---- Apps: stacks with their containers, and image updates --------------------------
@@ -258,8 +294,8 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       : h('span.status.good', 'All images up to date');
     const checked = u.checkedAt ? when(u.checkedAt).replace(/^.*\((.*)\)$/, '$1') : '';
     const strip = h('div.update-strip', { class: running ? 'running' : '', role: 'status' }, status,
-      !running && !u.checking && pending.length ? h('span.muted.update-list', { title: summary }, pending.map((p) => `${p.label}: ${shortList(p.names)}`).join(' · ')) : null,
-      !running && checked ? h('span.faint', `· checked ${checked}`) : null,
+      !compact && !running && !u.checking && pending.length ? h('span.muted.update-list', { title: summary }, pending.map((p) => `${p.label}: ${shortList(p.names)}`).join(' · ')) : null,
+      !compact && !running && checked ? h('span.faint', `· checked ${checked}`) : null,
       u.error ? h('span.faint', `· ${u.error}`) : null, h('span.spacer'), running ? logBtn : null, check, all);
     // The last run's result, until dismissed.
     const last = job && !running && job.id !== dismissed ? h('div.notice.update-result', { class: job.phase === 'failed' ? 'failed' : 'done' },
@@ -267,7 +303,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         job.phase === 'failed' ? `Last update failed: ${jobSummary(job)}` : `Last update finished: ${jobSummary(job)}`),
       h('span.faint', `· ${when(job.finishedAt).replace(/^.*\((.*)\)$/, '$1')}`),
       h('span.spacer'), logBtn,
-      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { dismissed = job.id; draw(); } }, '✕')) : null;
+      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { dismissed = job.id; draw(); } }, icon('x', 14))) : null;
     return [strip, last];
   }
 
@@ -280,15 +316,25 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     const standalone = cs.filter((c) => !known.has(c.Labels?.[PROJECT] || ''));
     if (standalone.length) groups.push({ key: 'standalone', containers: standalone });
 
-    const pending = groups.map((g) => ({ label: g.stack?.name || 'standalone', names: outdated(g.containers, upd) }))
+    // The all-nodes Apps page leaves the standby copies out: the node that holds the virtual
+    // IP lists the app already, and repeating it once per member says nothing new.
+    const shown = (g) => !view?.hideStandby || !g.stack?.ha || g.stack.ha.here;
+    const pending = groups.filter(shown)
+      .map((g) => ({ label: g.stack?.name || 'standalone', names: outdated(g.containers, upd) }))
       .filter((p) => p.names.length);
-    const visible = groups.filter((g) => match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image)));
+    const visible = groups.filter((g) => shown(g) && match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image))
+      && (!view?.onlyUpdates?.() || outdated(g.containers, upd).length));
+    view?.onCount?.(visible.length, groups.length);
+    const u = data.updates || {};
+    const strip = !compact || jobRunning(u.job) || u.checking || u.error || pending.length || (u.job && u.job.id !== dismissed && u.job.phase === 'failed');
     clear(body,
-      updateStrip(pending),
+      strip ? updateStrip(pending) : null,
       visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
-        : h('div.card.empty', stacks.length || cs.length ? 'Nothing matches the filter.'
-          : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
-      h('div.faint', { style: { fontSize: '12.5px' } }, 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
+        : h('div.card.empty', stacks.length || cs.length
+          ? (!filter.value.trim() && !view?.onlyUpdates?.() && !groups.some(shown) ? 'Its apps are HA copies that run on the node holding the virtual IP.' : 'Nothing matches the filter.')
+          : compact ? 'No stacks on this node yet. Use Custom compose… or Install app above.'
+            : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
+      compact ? null : h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
   }
 
   function groupEl(g, upd) {
@@ -302,7 +348,10 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     const running = g.containers.filter((c) => c.State === 'running').length;
     const active = g.containers.filter(ctActive).length;
     const total = s ? s.total : g.containers.length;
-    const troubled = total > 0 && running < total || g.containers.some(ctTrouble);
+    // An HA app's copy on a node without the virtual IP is meant to be stopped.
+    const ha = haInfo(s);
+    const haStandby = !!ha?.standby;
+    const troubled = !haStandby && (total > 0 && running < total || g.containers.some(ctTrouble));
     const sj = key ? stackJob(key) : null;
     const working = stackJobRunning(sj);
     // A failed action, or one that left a container unwell, stays on the row until dismissed.
@@ -314,14 +363,17 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     if (s) {
       title = s.name;
       sub = s.file || s.dir || '';
-      const cls = !total ? 'idle' : running === total ? 'good' : running ? 'warn' : 'crit';
-      status = h('span.status', { class: cls }, !total ? 'Not started' : `${running}/${total} running`);
+      const cls = ha?.busy ? ha.cls : !total || haStandby ? 'idle' : running === total ? 'good' : running ? 'warn' : 'crit';
+      status = h('span.status', { class: cls, title: ha?.detail || null },
+        ha?.busy || (haStandby ? 'Standby' : !total ? 'Not started' : `${running}/${total} running`));
       const act = (action, opts = {}) => async () => {
         const label = STACK_ACTION[action].label;
         if (opts.confirm && !await confirmAction(`${label}: ${s.name}`, opts.confirm, label, !!opts.danger)) return;
         runStack(s.name, action);
       };
-      const busyWhy = working ? `${stackJobLine(sj)} Wait for it to finish.` : false;
+      const mv = (data.moves || []).find((m) => m.stack === s.name && (m.from === node.id || m.to === node.id));
+      const haAway = ha?.standby ? 'An HA app: it runs on the node that holds the virtual IP, and starts there on its own' : false;
+      const busyWhy = working ? `${stackJobLine(sj)} Wait for it to finish.` : mv ? 'It\'s being moved. Wait for it to finish.' : false;
       let primary = null;
       if (working) {
         primary = h('button.btn.small', { title: 'Show what is happening', onclick: () => showStackLog(api, s.name) }, 'Log');
@@ -333,19 +385,28 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
           if (!await confirmAction(`Update: ${s.name}`, `Pull the newer images for ${names.join(', ')} and recreate ${updates > 1 ? 'them' : 'it'}? Containers that depend on ${updates > 1 ? 'them' : 'it'} (like ones sharing its network) may restart too. Data in volumes and bind mounts is kept.`, 'Update', false)) return;
           startUpdate(btn, `/docker/stacks/${encodeURIComponent(s.name)}/update`);
         } }, `Update ${updates}`);
-      } else if (active === 0 && s.filesExist) {
+      } else if (active === 0 && s.filesExist && !haAway) {
         primary = h('button.btn.small', { class: result || !total ? 'primary' : '', onclick: act('start') }, 'Start');
       }
       actions = [primary, menu([
-        { label: 'Start', onclick: act('start'), hidden: active > 0 || !s.filesExist, disabled: busyWhy },
-        { label: 'Start all', onclick: act('start'), hidden: active === 0 || active >= total || !s.filesExist, disabled: busyWhy },
+        { label: 'Start', onclick: act('start'), hidden: active > 0 || !s.filesExist, disabled: busyWhy || haAway },
+        { label: 'Start all', onclick: act('start'), hidden: active === 0 || active >= total || !s.filesExist, disabled: busyWhy || haAway },
         { label: 'Stop', onclick: act('stop'), hidden: active === 0, disabled: busyWhy },
         { label: 'Restart', onclick: act('restart'), hidden: active === 0, disabled: busyWhy },
-        { label: 'Pull & recreate all', hidden: !s.filesExist, disabled: busyWhy, onclick: act('recreate', {
+        { label: 'Pull & recreate all…', hidden: !s.filesExist, disabled: busyWhy, onclick: act('recreate', {
           confirm: `Pull the newest images for every service in ${s.name} and recreate all its containers? Data in volumes and bind mounts is kept.` }) },
-        { label: 'Show last log', hidden: !sj, onclick: () => showStackLog(api, s.name) },
+        { sep: true },
+        { label: 'Logs (all containers)', hidden: !total, onclick: () => showStackLogs(s.name, g.containers.map(cname)) },
+        { label: 'Last action\'s log', hidden: !sj, onclick: () => showStackLog(api, s.name) },
+        { label: 'Edit compose file…', hidden: !s.inRoot || haStandby, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
+        { sep: true },
         { label: 'Back up now', hidden: !s.inRoot, disabled: busyWhy, onclick: () => backupNow(api, [s.name], running > 0) },
-        { label: 'Edit compose file', hidden: !s.inRoot, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
+        { label: 'Move to another node…', hidden: !s.inRoot || !!s.movedTo || !!s.ha, disabled: busyWhy,
+          onclick: () => moveStackDialog({ node, stack: s.name, onStarted: () => load() }) },
+        { label: 'Make highly available…', hidden: !s.inRoot || !!s.ha || !!s.movedTo, disabled: busyWhy,
+          onclick: () => makeHADialog({ stack: s.name, node: node.id, onDone: () => load() }) },
+        { label: 'High-availability settings…', hidden: !s.ha, onclick: () => openHAApp(s.name, () => load()) },
+        { sep: true },
         { label: 'Remove…', danger: true, hidden: !total && !s.inRoot, disabled: busyWhy, onclick: () => removeStack(s) },
       ], `Actions for ${s.name}`)];
     } else {
@@ -355,14 +416,22 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     }
 
     const head = h('div.app-head', { onclick: (e) => { if (!e.target.closest('button, a')) toggle(); } },
-      h('button.chev', { class: open ? 'open' : '', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${title}`, onclick: toggle }, '›'),
+      h('button.chev', { class: open ? 'open' : '', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${title}`, onclick: toggle }, icon('chevron-right', 16)),
       h('div.app-title',
-        h('div.row', { style: { gap: '8px' } }, h('strong', title),
+        h('div.row', { style: { gap: '8px' } },
+          s?.app ? h('img.app-row-icon', { src: `appicons/${encodeURIComponent(s.app)}.svg`, alt: '', width: 18, height: 18, onerror: (e) => e.target.remove() }) : null,
+          h('strong', title),
           working ? h('span.badge.updating', { title: sj.lastLine || '' }, h('span.spinner.small', { 'aria-hidden': 'true' }), stackJobLine(sj))
           : updating ? h('span.badge.updating', { title: jobLine(job) }, h('span.spinner.small', { 'aria-hidden': 'true' }), `Updating · ${PHASE[job.phase] || 'working'}…`)
           : queued ? h('span.badge', { title: 'Updates after what is updating now' }, 'Queued')
           : updates ? h('span.badge.update', { title: `Updates for ${names.join(', ')}` }, `${updates > 1 ? 'Updates' : 'Update'}: ${shortList(names)}`) : null,
-          s && !s.filesExist ? h('span.badge', 'managed elsewhere') : s && !s.inRoot ? h('span.badge', 'outside ~/docker') : null),
+          s && !s.filesExist ? h('span.badge', 'managed elsewhere') : s && !s.inRoot ? h('span.badge', 'outside ~/docker') : null,
+          s?.ha ? h('button.badge.badge-btn.ha-chip', { class: ha?.cls || '', title: ha?.title || 'High-availability app', onclick: (e) => {
+            e.stopPropagation(); openHAApp(s.name, () => load());
+          } }, ha?.label || 'HA') : null,
+          s?.movedTo ? h('span.badge.warn', { title: `This copy was moved to ${s.movedTo} and left stopped. Remove it once the new one works.` }, `moved to ${s.movedTo}`) : null,
+          s && moveOf(s.name) ? h('button.badge.updating.badge-btn', { title: 'Show the move', onclick: () => showMove(moveOf(s.name).id).then(() => load()) },
+            h('span.spinner.small', { 'aria-hidden': 'true' }), moveLine(moveOf(s.name))) : null),
         working && sj.lastLine ? h('div.sub.mono.job-line', { title: sj.lastLine }, sj.lastLine) : h('div.sub.mono', sub)),
       h('div.app-status', status),
       h('div.app-ports', portLinks(s ? s.ports : [], host)),
@@ -371,7 +440,8 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       open ? h('div.app-body', result ? resultEl(result, g.containers) : null, g.containers.length
         ? g.containers.sort((a, b) => cname(a).localeCompare(cname(b))).map((c) => containerEl(c, upd, updating))
         : h('div.faint', { style: { padding: '10px 14px' } }, working ? `${stackJobLine(sj)} Its containers show up here once they are created.`
-          : 'No containers. Start the stack to create them.')) : null);
+          : haStandby ? 'This node keeps a copy; it starts here only if it takes over the virtual IP.'
+            : 'No containers. Start the stack to create them.')) : null);
   }
 
   // How a stack's last action went wrong, with its log and the container's logs.
@@ -384,7 +454,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       h('span.spacer'),
       h('button.btn.small', { onclick: () => showStackLog(api, j.stack) }, 'Show log'),
       ct ? h('button.btn.small', { onclick: () => showLogs(cname(ct), ct.Id) }, `Logs: ${cname(ct)}`) : null,
-      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { stackDismissed.add(j.id); draw(); } }, '✕'));
+      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { stackDismissed.add(j.id); draw(); } }, icon('x', 14)));
   }
 
   // stackUpdating: this container's stack is being updated right now.
@@ -419,7 +489,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
       onclick: (e) => startUpdate(e.currentTarget, '/docker/updates/apply', { image: c.Image }) }, 'Update') : null;
     const badge = pending ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), `${pending.toLowerCase()}…`)
       : updating ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), 'updating')
-      : queued ? h('span.badge', { style: { marginLeft: '6px' } }, 'queued')
+      : queued ? h('span.badge.gap-left', 'queued')
       : hasUpdate ? h('span.badge.update', { style: { marginLeft: '6px' } }, 'update') : null;
     return h('div.ct-row', { class: updating ? 'has-update updating' : hasUpdate ? 'has-update' : '' },
       h('div.ct-name', h('span.dot', { class: stateClass(c.State), 'aria-hidden': 'true' }),
@@ -435,8 +505,9 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
         { label: 'Start', onclick: act('Start', 'start'), hidden: active },
         { label: 'Stop', onclick: act('Stop', 'stop'), hidden: !active },
         { label: 'Restart', onclick: act('Restart', 'restart'), hidden: !active },
-        { label: 'Pull & recreate', onclick: act('Pull & recreate', 'recreate', recreateMsg) },
-        { label: 'Remove', danger: true, onclick: act('Remove', 'remove', `Remove ${name}? Its volumes are kept.`) },
+        { label: 'Pull & recreate…', onclick: act('Pull & recreate', 'recreate', recreateMsg) },
+        { sep: true },
+        { label: 'Remove…', danger: true, onclick: act('Remove', 'remove', `Remove ${name}? Its volumes are kept.`) },
       ], `Actions for ${name}`)));
   }
 
@@ -445,7 +516,7 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     const warn = h('div.notice.warn.hidden', 'Everything in the folder is deleted, including bind-mounted data like ./config. This can\'t be undone.');
     del.addEventListener('change', () => warn.classList.toggle('hidden', !del.checked));
     const bodyEl = h('div.stack',
-      h('p.muted', { style: { margin: 0 } }, `Stops and removes ${s.name}'s containers and network. Named volumes are kept.`),
+      h('p.muted', `Stops and removes ${s.name}'s containers and network. Named volumes are kept.`),
       s.inRoot ? h('label.check-row', del, h('span', 'Also delete the folder ', h('code', s.dir), ' and everything in it')) : null,
       warn);
     await modal(`Remove ${s.name}`, bodyEl, [
@@ -454,18 +525,14 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     ]);
   }
 
-  // ---- Images and Storage -------------------------------------------------------------
-
-  const table = (head, rows, empty) => rows.length
-    ? h('div.table-wrap', h('table', h('thead', h('tr', head.map((x) => h('th', x)))), h('tbody', rows)))
-    : h('div.empty', empty);
+  // ---- Images, volumes and networks ----------------------------------------------------
 
   function pruneBtn(what, msg) {
     const b = h('button.btn.small.danger', { onclick: async () => {
       if (!await confirmAction(`Prune ${what}`, msg, 'Prune')) return;
       await busy(b, () => api.post(`/docker/prune/${what}`));
       load();
-    } }, 'Prune unused');
+    } }, 'Prune unused…');
     return b;
   }
 
@@ -484,46 +551,77 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
           try { await api.post('/docker/images/remove', { id: i.Id }); toast('Image removed.'); } catch (e) { toast(e.message, true); }
           load();
         } }], 'Image actions'))));
-    clear(body, h('div.card',
-      h('div.card-head', h('h2', `Images (${(data.images || []).length})`),
-        pruneBtn('images', 'Remove every image no container uses? They are pulled again when needed.')),
-      table(['Image', 'Size', 'Created', 'Status', ''], rows, 'No images.')));
+    clear(body, card({ title: `Images (${(data.images || []).length})`,
+      actions: pruneBtn('images', 'Remove every image no container uses? They are pulled again when needed.') },
+    table(['Image', 'Size', 'Created', 'Status', ''], rows, 'No images.')));
   }
 
-  function drawStorage() {
+  function drawVolumes() {
     const vols = (data.volumes || []).filter((v) => match(v.Name)).sort((a, b) => a.Name.localeCompare(b.Name))
       .map((v) => h('tr', h('td.mono', v.Name), h('td', v.Driver), h('td.mono.muted', v.Mountpoint)));
     const nets = (data.networks || []).filter((n) => match(n.Name, n.Driver)).sort((a, b) => a.Name.localeCompare(b.Name))
       .map((n) => h('tr', h('td.mono', n.Name), h('td', n.Driver), h('td', n.Scope), h('td.mono.muted', n.Id.slice(0, 12))));
     clear(body,
-      h('div.card', h('div.card-head', h('h2', `Volumes (${(data.volumes || []).length})`),
-        pruneBtn('volumes', 'Remove every volume no container uses? Data in them is deleted for good.')),
+      card({ title: `Volumes (${(data.volumes || []).length})`,
+        actions: pruneBtn('volumes', 'Remove every volume no container uses? Data in them is deleted for good.') },
       table(['Name', 'Driver', 'Mount point'], vols, 'No volumes.')),
-      h('div.card', h('div.card-head', h('h2', `Networks (${(data.networks || []).length})`),
-        pruneBtn('networks', 'Remove all networks no container uses?')),
-      table(['Name', 'Driver', 'Scope', 'ID'], nets, 'No networks.')));
+      card({ title: `Networks (${(data.networks || []).length})`, actions: pruneBtn('networks', 'Remove all networks no container uses?') },
+        table(['Name', 'Driver', 'Scope', 'ID'], nets, 'No networks.')));
   }
 
   // ---- Logs and stats -------------------------------------------------------------------
 
-  async function showLogs(name, id) {
-    const pre = h('pre.output', { style: { maxHeight: '60vh' } }, 'Loading…');
-    const follow = h('input', { type: 'checkbox', checked: true });
-    let t, open = true;
-    const fetchLogs = async () => {
-      try {
-        const r = await api.get(`/docker/containers/${id}/logs?tail=500`);
-        const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-        pre.textContent = r.logs || '(no output)';
-        if (atBottom || pre.dataset.first !== '1') { pre.scrollTop = pre.scrollHeight; pre.dataset.first = '1'; }
-      } catch (e) { pre.textContent = e.message; }
-      if (open && follow.checked) t = setTimeout(fetchLogs, 3000);
-    };
-    follow.addEventListener('change', () => { if (follow.checked) fetchLogs(); else clearTimeout(t); });
-    fetchLogs();
-    await modal(`Logs: ${name}`, h('div.stack', { 'data-wide': '1' }, h('label.row.muted', follow, 'Refresh every 3 seconds'), pre),
-      [{ label: 'Close', value: true, class: 'primary' }]);
-    open = false; clearTimeout(t);
+  // A container's output, or every container of a stack merged by time, in the log viewer.
+  function showLogs(name, id) {
+    return openLogs(`Logs: ${name}`, `/docker/containers/${encodeURIComponent(id)}/logs`, { file: name });
+  }
+
+  function showStackLogs(stack, names) {
+    return openLogs(`Logs: ${stack}`, `/docker/stacks/${encodeURIComponent(stack)}/logs`, { file: stack, containers: names.sort() });
+  }
+
+  // Container names get steady colours, readable on the dark log background.
+  const SRC_COLORS = ['#8fb8ee', '#9ad48b', '#e6b673', '#d9a0e8', '#7fd6cf', '#f0a3a3', '#c6c08a', '#a7b4f5'];
+  const srcColor = (n) => SRC_COLORS[[...n].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % SRC_COLORS.length];
+
+  async function openLogs(title, path, { file, containers }) {
+    const range = h('select.log-select', { 'aria-label': 'How much' },
+      [['500', 'Last 500 lines'], ['2000', 'Last 2000 lines'], ['5000', 'Last 5000 lines'], ['15m', 'Last 15 min'], ['1h', 'Last hour'], ['24h', 'Last 24 h'], ['7d', 'Last 7 days']]
+        .map(([v, l]) => h('option', { value: v }, l)));
+    const stream = h('select.log-select', { 'aria-label': 'Output' },
+      h('option', { value: '' }, 'stdout and stderr'), h('option', { value: 'stdout' }, 'stdout only'), h('option', { value: 'stderr' }, 'stderr only'));
+    const level = h('select.log-select', { 'aria-label': 'Level' },
+      h('option', { value: '7' }, 'All lines'), h('option', { value: '4' }, 'Warnings and errors'), h('option', { value: '3' }, 'Errors only'));
+    const multi = containers?.length > 1;
+    const ctSel = multi ? h('select.log-select', { 'aria-label': 'Container' },
+      h('option', { value: '' }, 'All containers'), containers.map((n) => h('option', { value: n }, n))) : null;
+    const view = logView({
+      tools: [range, stream, level, ctSel].filter(Boolean),
+      source: multi,
+      tall: false,
+      every: 3000,
+      follow: true,
+      empty: 'No output.',
+      fileName: () => file,
+      fetch: async ({ cursor }) => {
+        const p = new URLSearchParams({ format: 'entries' });
+        if (/^\d+$/.test(range.value)) p.set('tail', range.value);
+        else { p.set('since', range.value); p.set('tail', '5000'); }
+        if (stream.value) p.set('stream', stream.value);
+        if (cursor) p.set('cursor', cursor);
+        const r = await api.get(`${path}?${p}`);
+        const max = Number(level.value);
+        const entries = (r.entries || []).map((e) => ({
+          time: e.time, src: e.container, color: srcColor(e.container || ''), stream: e.stream, message: e.message,
+          level: guessLevel(e.message), title: e.stream === 'stderr' ? 'stderr' : null,
+        })).filter((e) => e.level <= max && (!ctSel?.value || e.src === ctSel.value));
+        return { entries, cursor: r.cursor };
+      },
+    });
+    for (const c of [range, stream, level, ctSel].filter(Boolean)) c.addEventListener('change', view.reload);
+    view.reload();
+    await modal(title, h('div.stack', { 'data-wide': '1' }, view.el), [{ label: 'Close', value: true, class: 'primary' }]);
+    view.stop();
   }
 
   async function showStats(name, id) {
@@ -544,11 +642,21 @@ export function renderDocker(el, { api, node, getNode, refreshNodes }) {
     open = false; clearTimeout(t);
   }
 
-  drawNav();
-  clear(body, h('div.card.empty', 'Loading…'));
+  clear(body, loadingCard());
   load();
   // Redraw when the node list (and so this node's address) arrives or changes.
   const onNodes = () => { if (!menuOpen() && !modalOpen() && data.containers) draw(); };
   document.addEventListener('nodes', onNodes);
-  return () => { stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes); };
+  return () => {
+    stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes);
+    if (view?.filter) view.filter.removeEventListener('input', onFilter);
+  };
+}
+
+// ---- Docker → Settings: the engine itself ------------------------------------------------
+
+export function renderDockerSettings(el, { api, node }) {
+  clear(el, h('div.stack',
+    featureCards(api, node, { services: ['docker'], title: 'Docker engine', intro: 'The service every app on this node runs in.' })));
+  return () => {};
 }

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Boot fallback: when an update doesn't boot, the next boot goes back to the previous image
+# by itself instead of waiting for someone at the GRUB menu.
+#   x27-boot-fallback arm   before rebooting into an update (autoupdate-run --apply)
+#   x27-boot-fallback ok    once the system is up (x27-boot-ok.service, every boot)
+#
+# GRUB's config (/boot/grub2/grub.cfg, installed by bootupd) never changes with an image
+# update, but it sources /boot/grub2/custom.cfg and keeps variables in /boot/grub2/grubenv.
+# "arm" writes our custom.cfg and sets x27_boot_try=1. GRUB then boots the new image (menu
+# entry 0) once and sets the variable to 2. "ok" clears it once the system is up. If that boot
+# never gets there (it froze, and the hardware watchdog or someone reset it), GRUB finds 2 and
+# boots entry 1, the image that ran before the update, and sets it to "fallback".
+# autoupdate-run --verify then reports the failed update, makes the booted image the default
+# again and skips the image that didn't boot.
+set -euo pipefail
+
+GRUBDIR=/boot/grub2
+GRUBENV="$GRUBDIR/grubenv"
+CUSTOM="$GRUBDIR/custom.cfg"
+MARK="# x27-boot-fallback"
+
+custom_cfg() {
+  cat <<EOF
+$MARK: written by /usr/libexec/x27-boot-fallback; changes here are overwritten.
+# An update was armed and its first boot didn't clear x27_boot_try: boot the previous image.
+if [ "\${x27_boot_try}" = "1" ]; then
+  set x27_boot_try=2
+  save_env x27_boot_try
+elif [ "\${x27_boot_try}" = "2" ]; then
+  set default=1
+  set x27_boot_try=fallback
+  save_env x27_boot_try
+fi
+EOF
+}
+
+# boot_rw <command...>: runs it with /boot writable. ostree may mount /boot read-only; then
+# it's remounted read-write in a private mount namespace, so the rest of the system keeps
+# seeing it read-only.
+boot_rw() {
+  if findmnt -no OPTIONS /boot 2>/dev/null | tr , '\n' | grep -qx ro; then
+    unshare -m sh -c 'mount -o remount,rw /boot && exec "$@"' sh "$@"
+  else
+    "$@"
+  fi
+}
+
+# Writes custom.cfg when it's missing or out of date. A custom.cfg someone else wrote is left
+# alone, and the fallback is off then.
+install_custom() {
+  local tmp
+  if [[ -e "$CUSTOM" ]] && ! grep -qF "$MARK" "$CUSTOM"; then
+    echo "x27-boot-fallback: $CUSTOM wasn't written by us; leaving it, so the boot fallback is off." >&2
+    return 1
+  fi
+  tmp="$(mktemp)"
+  custom_cfg >"$tmp"
+  if ! cmp -s "$tmp" "$CUSTOM" 2>/dev/null; then
+    boot_rw install -m 0644 "$tmp" "$CUSTOM"
+  fi
+  rm -f "$tmp"
+}
+
+try_value() {
+  grub2-editenv "$GRUBENV" list 2>/dev/null | sed -n 's/^x27_boot_try=//p'
+}
+
+if [[ ! -d "$GRUBDIR" ]] || ! command -v grub2-editenv >/dev/null; then
+  echo "x27-boot-fallback: no GRUB in $GRUBDIR; nothing to do."
+  exit 0
+fi
+
+case "${1:-}" in
+  arm)
+    install_custom
+    boot_rw grub2-editenv "$GRUBENV" set x27_boot_try=1
+    echo "Boot fallback armed: if the update doesn't boot, the next boot goes back to the current image."
+    ;;
+  ok)
+    install_custom || true
+    case "$(try_value)" in
+      "") ;;
+      fallback)
+        echo "This boot is the fallback: the update before it didn't boot."
+        boot_rw grub2-editenv "$GRUBENV" unset x27_boot_try
+        ;;
+      *)
+        echo "The update booted; boot fallback cleared."
+        boot_rw grub2-editenv "$GRUBENV" unset x27_boot_try
+        ;;
+    esac
+    ;;
+  *)
+    echo "usage: x27-boot-fallback arm | ok" >&2
+    exit 2
+    ;;
+esac

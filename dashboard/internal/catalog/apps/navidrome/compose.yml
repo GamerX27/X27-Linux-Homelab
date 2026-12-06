@@ -1,0 +1,13 @@
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: [[.Name]]
+    user: "[[.UID]]:[[.GID]]"
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:4533"
+    environment:
+      - TZ=[[.TZ]]
+    volumes:
+      - ./data:/data
+      - "[[.Opt.music]]:/music:ro"

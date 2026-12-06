@@ -6,6 +6,7 @@ package nodes
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,9 @@ import (
 
 // UserHeader tells a node who is acting, so its terminal runs as that person.
 const UserHeader = "X-Dashboard-User"
+
+// ViaHeader tells a node how the person acted (web, or token:<name>), for its activity log.
+const ViaHeader = "X-Dashboard-Via"
 
 type Node struct {
 	ID          string `json:"id"`
@@ -92,7 +96,7 @@ func (s *Store) List() []Node {
 	return append([]Node(nil), s.nodes...)
 }
 
-// Import adds nodes from an export (Backup → Export & import). One whose id or address is
+// Import adds nodes from an export (System → Export & import). One whose id or address is
 // already paired is skipped, so the entry in use wins; it returns how many were added.
 func (s *Store) Import(list []Node) (int, error) {
 	s.mu.Lock()
@@ -339,10 +343,30 @@ func (s *Store) do(n Node, method, path, user string, body io.Reader, timeout ti
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
+// Request calls a node's API and hands back the raw response, for streams: no overall
+// timeout, only ctx. The caller closes the body.
+func (s *Store) Request(ctx context.Context, n Node, method, path, user, via string, body io.Reader, contentType string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+n.Address+"/api/v1"+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+n.Token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if user != "" {
+		req.Header.Set(UserHeader, user)
+	}
+	if via != "" {
+		req.Header.Set(ViaHeader, via)
+	}
+	return s.client(n).Do(req)
+}
+
 // Proxy forwards a browser request (path already stripped to the node API path) to
 // the node. The browser's cookie and CSRF header stay on the main node; the node gets
 // the bearer token and the acting user instead. Websocket upgrades pass through.
-func (s *Store) Proxy(n Node, user string) http.Handler {
+func (s *Store) Proxy(n Node, user, via string) http.Handler {
 	target := &url.URL{Scheme: "https", Host: n.Address}
 	return &httputil.ReverseProxy{
 		Transport: s.client(n).Transport,
@@ -356,6 +380,7 @@ func (s *Store) Proxy(n Node, user string) http.Handler {
 			pr.Out.Header.Del("X-CSRF-Token")
 			pr.Out.Header.Set("Authorization", "Bearer "+n.Token)
 			pr.Out.Header.Set(UserHeader, user)
+			pr.Out.Header.Set(ViaHeader, via)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			w.Header().Set("Content-Type", "application/json")

@@ -1,0 +1,26 @@
+{
+  "name": "Navidrome",
+  "category": "Media",
+  "description": "Your own music streaming service. Works in the browser and with Subsonic apps on phones and desktops.",
+  "website": "https://www.navidrome.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "4533"
+    },
+    {
+      "id": "music",
+      "label": "Music folder",
+      "kind": "folder",
+      "default": "./music",
+      "help": "Mounted read-only."
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "data"
+  ],
+  "notes": "Open Navidrome and create the admin user. It scans the music folder every hour."
+}

@@ -63,7 +63,7 @@ func readCred(p string) (username, password, domain string) {
 	return
 }
 
-// Share is a mount with its SMB password, for Backup → Export & import.
+// Share is a mount with its SMB password, for System → Export & import.
 type Share struct {
 	Mount
 	Password string `json:"password,omitempty"`

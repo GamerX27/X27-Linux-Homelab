@@ -1,0 +1,36 @@
+{
+  "name": "Syncthing",
+  "category": "Files",
+  "description": "Keep folders in sync between your computers and phones, peer to peer and encrypted, with no cloud in between.",
+  "website": "https://syncthing.net",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8384"
+    },
+    {
+      "id": "data",
+      "label": "Sync folder",
+      "kind": "folder",
+      "default": "./data",
+      "help": "Syncthing sees it as /var/syncthing."
+    }
+  ],
+  "fixedPorts": [
+    {
+      "port": 22000,
+      "proto": "both"
+    },
+    {
+      "port": 21027,
+      "proto": "udp"
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "data"
+  ],
+  "notes": "Open Syncthing and set a GUI user and password under Actions → Settings → GUI, since the web UI is reachable on your network."
+}

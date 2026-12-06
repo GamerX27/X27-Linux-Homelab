@@ -16,19 +16,39 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/users"
 )
 
-// channelStatus caches `channel --json` (it runs rpm-ostree status) for the node summaries:
-// two minutes, or 10 s while a switch runs, so its progress and end show up soon.
+// channelStatus caches `channel --json` (it runs rpm-ostree status) for the node
+// summaries, which must answer fast: two minutes, or 10 s while a switch runs so its
+// progress and end show up soon. Like osStatus, a summary poll (fresh false) never
+// waits for the command; a stale cache is refreshed in the background and served
+// until that lands. An explicit look (fresh true) runs it and waits — outside the
+// lock, so it can't hold up the summary polls reading the cache.
 func (l *Local) channelStatus(fresh bool) channel.Status {
+	if fresh {
+		s := l.chFetch()
+		l.chMu.Lock()
+		l.chCached, l.chAt = s, time.Now()
+		l.chMu.Unlock()
+		return s
+	}
 	l.chMu.Lock()
-	defer l.chMu.Unlock()
+	st := l.chCached
 	ttl := 2 * time.Minute
-	if l.chCached.Switching {
+	if st.Switching {
 		ttl = 10 * time.Second
 	}
-	if fresh || time.Since(l.chAt) > ttl {
-		l.chCached, l.chAt = channel.Get(), time.Now()
+	if time.Since(l.chAt) > ttl && !l.chRefreshing {
+		l.chRefreshing = true
+		l.chMu.Unlock()
+		go func() {
+			s := l.chFetch()
+			l.chMu.Lock()
+			l.chCached, l.chAt, l.chRefreshing = s, time.Now(), false
+			l.chMu.Unlock()
+		}()
+	} else {
+		l.chMu.Unlock()
 	}
-	return l.chCached
+	return st
 }
 
 // restartSelf restarts dashboard.service after the reply has gone out.
@@ -110,9 +130,6 @@ func (l *Local) adminRoutes(mux *http.ServeMux) {
 		if cfg.Mode == config.ModeNode {
 			resp["paired"] = cfg.TokenHash != ""
 			resp["pairing"] = cfg.PairHash != ""
-		} else {
-			resp["presets"] = cfg.Presets
-			resp["defaultPresets"] = config.DefaultPresetsRepo
 		}
 		writeJSON(w, http.StatusOK, resp)
 	})
@@ -131,18 +148,6 @@ func (l *Local) adminRoutes(mux *http.ServeMux) {
 			restartSelf()
 		}
 		result(w, r, "dashboard port "+strconv.Itoa(body.Port), "Restarting on port "+strconv.Itoa(body.Port)+".", err)
-	})
-	mux.HandleFunc("POST /dashboard/presets", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ URL string }
-		if err := readJSON(r, &body); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-		err := config.SetPresets(body.URL)
-		if err == nil && !l.Dev {
-			restartSelf()
-		}
-		result(w, r, "presets repository "+body.URL, "Saved. The dashboard restarts to load it.", err)
 	})
 
 	// Users
@@ -164,7 +169,7 @@ func (l *Local) adminRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /users/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Group, Shell, Password string
+			Group, Shell, Password   string
 			Member, Lock, RemoveHome bool
 		}
 		if err := readJSON(r, &body); err != nil {

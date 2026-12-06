@@ -1,0 +1,16 @@
+{
+  "name": "Uptime Kuma",
+  "category": "Monitoring",
+  "description": "Watch your websites and services, get alerts when something goes down, and share status pages.",
+  "website": "https://uptime.kuma.pet",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "3001"
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open Uptime Kuma, pick the built-in SQLite database and create the admin account."
+}

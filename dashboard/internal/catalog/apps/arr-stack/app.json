@@ -1,0 +1,81 @@
+{
+  "name": "*arr stack",
+  "category": "Downloads",
+  "description": "The whole media automation set in one go: qBittorrent, Prowlarr, Sonarr, Radarr, Bazarr and Seerr, wired together with one shared data folder so moves are instant (hardlinks).",
+  "website": "https://trash-guides.info/File-and-Folder-Structure/",
+  "options": [
+    {
+      "id": "data",
+      "label": "Data folder",
+      "kind": "folder",
+      "default": "./data",
+      "help": "Downloads and your library share this folder (torrents/ and media/ inside), so finished downloads are hardlinked instead of copied. Point Jellyfin at its media/ folder."
+    },
+    {
+      "id": "seerr",
+      "label": "Seerr port",
+      "kind": "port",
+      "default": "5055",
+      "link": true,
+      "help": "Where you and your family request movies and shows."
+    },
+    {
+      "id": "sonarr",
+      "label": "Sonarr port",
+      "kind": "port",
+      "default": "8989",
+      "link": true,
+      "advanced": true
+    },
+    {
+      "id": "radarr",
+      "label": "Radarr port",
+      "kind": "port",
+      "default": "7878",
+      "link": true,
+      "advanced": true
+    },
+    {
+      "id": "prowlarr",
+      "label": "Prowlarr port",
+      "kind": "port",
+      "default": "9696",
+      "link": true,
+      "advanced": true
+    },
+    {
+      "id": "bazarr",
+      "label": "Bazarr port",
+      "kind": "port",
+      "default": "6767",
+      "link": true,
+      "advanced": true
+    },
+    {
+      "id": "qbit",
+      "label": "qBittorrent port",
+      "kind": "port",
+      "default": "8080",
+      "link": true,
+      "advanced": true
+    },
+    {
+      "id": "torrent",
+      "label": "Torrent port",
+      "kind": "port",
+      "proto": "both",
+      "default": "6881",
+      "advanced": true
+    }
+  ],
+  "webPort": "seerr",
+  "dirs": [
+    "qbittorrent",
+    "prowlarr",
+    "sonarr",
+    "radarr",
+    "bazarr",
+    "seerr"
+  ],
+  "notes": "Wire it up once (the apps reach each other by name inside the stack):\n1. qBittorrent: log in as admin with the temporary password from its logs, set your own, and set the default save path to /data/torrents.\n2. Sonarr and Radarr: turn on authentication, add qBittorrent as download client (host qbittorrent, port [[.Opt.qbit]], category tv or movies), and add the root folder /data/media/tv or /data/media/movies.\n3. Prowlarr: add your indexers (FlareSolverr is at http://flaresolverr:8191 for sites behind Cloudflare), then under Settings → Apps add Sonarr (http://sonarr:8989) and Radarr (http://radarr:7878) with their API keys.\n4. Bazarr: connect Sonarr and Radarr the same way to fetch subtitles.\n5. Seerr: sign in with Jellyfin (or Plex) and connect Sonarr and Radarr, so requests download automatically.\nPoint Jellyfin's libraries at the media/ folder inside the data folder."
+}

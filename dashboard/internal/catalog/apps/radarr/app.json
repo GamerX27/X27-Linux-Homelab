@@ -1,0 +1,32 @@
+{
+  "name": "Radarr",
+  "category": "Downloads",
+  "description": "Finds, downloads and organises movies automatically, in the quality you want.",
+  "website": "https://radarr.video",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "7878"
+    },
+    {
+      "id": "movies",
+      "label": "Movies folder",
+      "kind": "folder",
+      "default": "./movies"
+    },
+    {
+      "id": "downloads",
+      "label": "Downloads folder",
+      "kind": "folder",
+      "default": "./downloads",
+      "help": "Use the same folder as your download client."
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "config"
+  ],
+  "notes": "Open Radarr and set up authentication when it asks. Add your movies folder as /movies and your download client."
+}

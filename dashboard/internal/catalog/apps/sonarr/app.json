@@ -1,0 +1,32 @@
+{
+  "name": "Sonarr",
+  "category": "Downloads",
+  "description": "Finds, downloads and organises TV shows automatically, and grabs new episodes as they air.",
+  "website": "https://sonarr.tv",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8989"
+    },
+    {
+      "id": "tv",
+      "label": "TV shows folder",
+      "kind": "folder",
+      "default": "./tv"
+    },
+    {
+      "id": "downloads",
+      "label": "Downloads folder",
+      "kind": "folder",
+      "default": "./downloads",
+      "help": "Use the same folder as your download client."
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "config"
+  ],
+  "notes": "Open Sonarr and set up authentication when it asks. Add your TV folder as /tv and your download client."
+}

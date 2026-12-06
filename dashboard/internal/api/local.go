@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
 	"net/http"
 	"os/user"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,9 +21,11 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/activity"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/auth"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/backup"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/channel"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/cluster"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/features"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/files"
@@ -29,6 +33,7 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/run"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/system"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/terminal"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/vip"
 )
 
 type ctxKey struct{}
@@ -42,6 +47,36 @@ func userOf(r *http.Request) string {
 	return u
 }
 
+type viaKey struct{}
+
+// withVia says how a request reached this node, for the activity log: web (the dashboard),
+// token:<name> (an API token), or main node (something the main node does on its own).
+func withVia(r *http.Request, via string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), viaKey{}, via))
+}
+
+func viaOf(r *http.Request) string {
+	v, _ := r.Context().Value(viaKey{}).(string)
+	return v
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// act logs an action (err nil: it worked) and records it in the activity log.
+func act(r *http.Request, what string, err error) {
+	if err != nil {
+		log.Printf("%s: %s failed: %v", userOf(r), what, err)
+	} else {
+		log.Printf("%s: %s", userOf(r), what)
+	}
+	activity.Add(activity.Entry{User: userOf(r), Via: viaOf(r), Action: what, OK: err == nil, Error: errText(err)})
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -53,8 +88,10 @@ func writeErr(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
-func readJSON(r *http.Request, v any) error {
-	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20)).Decode(v); err != nil {
+func readJSON(r *http.Request, v any) error { return readJSONLimit(r, v, 1<<20) }
+
+func readJSONLimit(r *http.Request, v any, limit int64) error {
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit)).Decode(v); err != nil {
 		return errors.New("bad request body")
 	}
 	return nil
@@ -62,12 +99,11 @@ func readJSON(r *http.Request, v any) error {
 
 // result answers an action: its output on success, or the error (with output) on failure.
 func result(w http.ResponseWriter, r *http.Request, what, out string, err error) {
+	act(r, what, err)
 	if err != nil {
-		log.Printf("%s: %s failed: %v", userOf(r), what, err)
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	log.Printf("%s: %s", userOf(r), what)
 	writeJSON(w, http.StatusOK, map[string]string{"output": out})
 }
 
@@ -75,11 +111,11 @@ func result(w http.ResponseWriter, r *http.Request, what, out string, err error)
 // job, which the UI then follows through GET /docker/updates.
 func startedJob(w http.ResponseWriter, r *http.Request, what string, job docker.UpdateJob, err error) {
 	if err != nil {
-		log.Printf("%s: %s failed: %v", userOf(r), what, err)
+		act(r, what, err)
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	log.Printf("%s: %s started", userOf(r), what)
+	act(r, what+" started", nil)
 	writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
 }
 
@@ -96,18 +132,27 @@ type Local struct {
 	stackJobs *docker.StackJobs
 	backups   *backup.Manager
 	files     files.Runner
+	fileJobs  *files.Jobs
 
-	osMu     sync.Mutex
-	osCached osupdate.Status
-	osAt     time.Time
+	osMu         sync.Mutex
+	osCached     osupdate.Status
+	osAt         time.Time
+	osRefreshing bool
+	osFetch      func() osupdate.Status // rpm-ostree status; tests swap it for a slow one
 
 	auMu     sync.Mutex
 	auCached features.Autoupdate
 	auAt     time.Time
 
-	chMu     sync.Mutex
-	chCached channel.Status
-	chAt     time.Time
+	chMu         sync.Mutex
+	chCached     channel.Status
+	chAt         time.Time
+	chRefreshing bool
+	chFetch      func() channel.Status // the channel command; tests swap it
+
+	dMu   sync.Mutex
+	dInfo docker.Info // the last docker counts that answered, for summaries while dockerd is busy
+	dHave bool
 }
 
 func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
@@ -115,14 +160,35 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 	l := &Local{Version: version, Dev: dev, Upgrader: up,
 		sampler: system.NewSampler(), checker: osupdate.NewChecker(), docker: d, updater: docker.NewUpdater(d),
 		stackJobs: docker.NewStackJobs(d), backups: backup.New(d), files: files.Runner{Dev: dev}}
+	l.fileJobs = files.NewJobs(l.files)
+	l.fileJobs.OnDone = func(user string, j files.Job) {
+		what := "files " + j.Kind + " " + j.Name
+		e := activity.Entry{User: user, Action: what, OK: j.Phase != "failed", Error: j.Error}
+		switch j.Phase {
+		case "failed":
+			log.Printf("%s: %s failed: %s", user, what, j.Error)
+		case "cancelled":
+			e.Action += " cancelled"
+			log.Printf("%s: %s", user, e.Action)
+		default:
+			e.Action += " -> " + j.Output
+			log.Printf("%s: %s", user, e.Action)
+		}
+		activity.Add(e)
+	}
 	l.stackJobs.Done = func(j docker.StackJob) {
 		if j.Action == "recreate" && j.Phase == "done" {
 			l.updater.Check() // clear its "update available" badge
 		}
 	}
+	// The slow commands behind the summaries run in their own time; the first poll of
+	// this node then already has them cached instead of blocking on them.
+	l.osFetch, l.chFetch = l.checker.Status, channel.Get
+	go l.osStatus(false)
+	go l.channelStatus(false)
 	l.backups.Server = backup.ServerHooks{Dev: dev, Changed: l.dropAutoupdate}
 	if !dev {
-		// An import that changed the port or presets: after the UI saw the job end.
+		// An import that changed the port: after the UI saw the job end.
 		l.backups.Server.Restart = func() {
 			go func() {
 				time.Sleep(6 * time.Second)
@@ -140,14 +206,36 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 	return l
 }
 
-// osStatus caches rpm-ostree status briefly: the main node polls every node's summary.
+// osStatus caches rpm-ostree status: the main node polls every node's summary, and
+// rpm-ostree can block for many seconds on its daemon or a running transaction. A
+// summary poll (fresh false) never waits for it: it gets the cached status and, when
+// that's stale, starts one background refresh whose result the next poll sees. An
+// explicit look (fresh true, the OS page) runs the command and waits for its answer —
+// but outside the lock, so a blocked command there can't hold up the summary polls
+// reading the cache either.
 func (l *Local) osStatus(fresh bool) osupdate.Status {
-	l.osMu.Lock()
-	defer l.osMu.Unlock()
-	if fresh || time.Since(l.osAt) > 30*time.Second {
-		l.osCached, l.osAt = l.checker.Status(), time.Now()
+	if fresh {
+		s := l.osFetch()
+		l.osMu.Lock()
+		l.osCached, l.osAt = s, time.Now()
+		l.osMu.Unlock()
+		return s
 	}
-	return l.osCached
+	l.osMu.Lock()
+	st := l.osCached
+	if time.Since(l.osAt) > 30*time.Second && !l.osRefreshing {
+		l.osRefreshing = true
+		l.osMu.Unlock()
+		go func() {
+			s := l.osFetch()
+			l.osMu.Lock()
+			l.osCached, l.osAt, l.osRefreshing = s, time.Now(), false
+			l.osMu.Unlock()
+		}()
+	} else {
+		l.osMu.Unlock()
+	}
+	return st
 }
 
 // osAction starts an update step and drops the cached status, so the next summary shows it.
@@ -206,7 +294,8 @@ type Summary struct {
 }
 
 func (l *Local) summary() Summary {
-	st := l.sampler.Stats()
+	// Only the cheap stats: disks and sensors are the Overview page's (GET /overview).
+	st := l.sampler.Quick()
 	s := Summary{Info: system.GetInfo(), CPUPercent: st.CPUPercent, MemTotal: st.MemTotal,
 		MemUsed: st.MemUsed, UptimeSec: st.UptimeSec, DashboardVersion: l.Version}
 	os := l.osStatus(false)
@@ -238,8 +327,19 @@ func (l *Local) summary() Summary {
 		}
 	}
 	s.ContainersUpdating = ct.Job != nil && ct.Job.Running()
-	if info, err := l.docker.Info(); err == nil {
+	// A busy dockerd can stall this for a long while, and a summary must answer fast:
+	// a short deadline, and the last counts that did answer when it doesn't.
+	if info, err := l.docker.InfoTimeout(2 * time.Second); err == nil {
 		s.Running, s.Containers = info.ContainersRunning, info.Containers
+		l.dMu.Lock()
+		l.dInfo, l.dHave = info, true
+		l.dMu.Unlock()
+	} else {
+		l.dMu.Lock()
+		if l.dHave {
+			s.Running, s.Containers = l.dInfo.ContainersRunning, l.dInfo.Containers
+		}
+		l.dMu.Unlock()
 	}
 	return s
 }
@@ -254,6 +354,11 @@ func (l *Local) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, v)
 	}
 
+	// Who changed what on this node (see internal/activity).
+	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
+		es, err := activity.Read(activityQuery(r))
+		ok(w, map[string]any{"entries": es}, err)
+	})
 	mux.HandleFunc("GET /summary", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, l.summary())
 	})
@@ -326,12 +431,47 @@ func (l *Local) Handler() http.Handler {
 			writeErr(w, http.StatusBadRequest, errors.New("bad container id"))
 			return
 		}
+		if r.URL.Query().Get("format") == "entries" {
+			q, err := logQuery(r)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			res, err := l.docker.MergedLogs([]string{id}, q)
+			ok(w, res, err)
+			return
+		}
 		tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
 		if tail <= 0 || tail > 5000 {
 			tail = 300
 		}
 		logs, err := l.docker.Logs(id, tail)
 		ok(w, map[string]string{"logs": logs}, err)
+	})
+	// Every container of a stack, merged by time, for the stack's Logs dialog.
+	mux.HandleFunc("GET /docker/stacks/{name}/logs", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !docker.ValidStackName(name) {
+			writeErr(w, http.StatusBadRequest, errors.New("bad stack name"))
+			return
+		}
+		q, err := logQuery(r)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		cs, err := l.docker.Containers()
+		if err != nil {
+			ok(w, nil, err)
+			return
+		}
+		ids := docker.StackContainers(cs, name)
+		if len(ids) == 0 {
+			writeJSON(w, http.StatusOK, docker.LogResult{Entries: []docker.LogEntry{}})
+			return
+		}
+		res, err := l.docker.MergedLogs(ids, q)
+		ok(w, res, err)
 	})
 	mux.HandleFunc("GET /docker/containers/{id}/stats", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -374,7 +514,25 @@ func (l *Local) Handler() http.Handler {
 			return
 		}
 		cs, err := l.docker.Containers()
-		ok(w, map[string]any{"root": o.Root(), "stacks": docker.ListStacks(o, cs), "jobs": l.stackJobs.List()}, err)
+		stacks := docker.ListStacks(o, cs)
+		// An HA app's copies live on every member, so the folder alone doesn't say what the
+		// app is doing. The watcher knows; ask it, cheaply.
+		holds := vip.Holds()
+		var runtime map[string]cluster.AppRuntime
+		if watcher := cluster.Current(); watcher != nil {
+			runtime = watcher.States()
+		}
+		for i := range stacks {
+			if stacks[i].HA == nil {
+				continue
+			}
+			stacks[i].HA.Here = holds
+			if rt, found := runtime[stacks[i].Name]; found {
+				stacks[i].HAState, stacks[i].HADetail = rt.State, rt.Detail
+				stacks[i].HALock, stacks[i].HAReplicaAt = rt.Lock, rt.ReplicaAt
+			}
+		}
+		ok(w, map[string]any{"root": o.Root(), "stacks": stacks, "jobs": l.stackJobs.List()}, err)
 	})
 	// The running or last background action on a stack, with its output.
 	mux.HandleFunc("GET /docker/stacks/{name}/log", func(w http.ResponseWriter, r *http.Request) {
@@ -412,6 +570,12 @@ func (l *Local) Handler() http.Handler {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
+		if body.Start && !create {
+			if err := haGuard(o, name); err != nil {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
+		}
 		out, err := docker.SaveStack(o, name, body.Compose, body.Env, create)
 		verb := "save"
 		if create {
@@ -423,15 +587,15 @@ func (l *Local) Handler() http.Handler {
 			action = "start"
 		}
 		if err == nil && body.Start && body.Background {
-			log.Printf("%s: %s stack %s", userOf(r), verb, name)
+			act(r, verb+" stack "+name, nil)
 			job, jerr := l.stackJobs.Start(o, name, action, false)
 			if jerr != nil {
 				// Saved, but it couldn't start: say both, so the editor knows the files exist.
-				log.Printf("%s: stack %s %s failed: %v", userOf(r), action, name, jerr)
+				act(r, "stack "+action+" "+name, jerr)
 				writeJSON(w, http.StatusOK, map[string]any{"output": out, "startError": jerr.Error()})
 				return
 			}
-			log.Printf("%s: stack %s %s started", userOf(r), action, name)
+			act(r, "stack "+action+" "+name+" started", nil)
 			writeJSON(w, http.StatusAccepted, map[string]any{"output": out, "job": job})
 			return
 		}
@@ -445,6 +609,7 @@ func (l *Local) Handler() http.Handler {
 	mux.HandleFunc("POST /docker/stacks", func(w http.ResponseWriter, r *http.Request) {
 		saveStack(w, r, "", true)
 	})
+	l.catalogRoutes(mux)
 	mux.HandleFunc("POST /docker/stacks/{name}", func(w http.ResponseWriter, r *http.Request) {
 		saveStack(w, r, r.PathValue("name"), false)
 	})
@@ -457,6 +622,13 @@ func (l *Local) Handler() http.Handler {
 		name, a := r.PathValue("name"), r.PathValue("action")
 		var body struct{ DeleteFolder, Background bool }
 		readJSON(r, &body) // an empty body: keep the folder, wait for the action
+		if slices.Contains(haActions, a) {
+			if err := haGuard(o, name); err != nil {
+				act(r, "stack "+a+" "+name, err)
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
+		}
 		if body.Background && a != "update" {
 			job, err := l.stackJobs.Start(o, name, a, body.DeleteFolder)
 			what := "stack " + a + " " + name
@@ -464,7 +636,7 @@ func (l *Local) Handler() http.Handler {
 				what += " and delete its folder"
 			}
 			if err != nil {
-				log.Printf("%s: %s failed: %v", userOf(r), what, err)
+				act(r, what, err)
 				code := http.StatusBadRequest
 				if errors.Is(err, docker.ErrStackBusy) {
 					code = http.StatusConflict
@@ -472,7 +644,7 @@ func (l *Local) Handler() http.Handler {
 				writeErr(w, code, err)
 				return
 			}
-			log.Printf("%s: %s started", userOf(r), what)
+			act(r, what+" started", nil)
 			writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
 			return
 		}
@@ -566,10 +738,10 @@ func (l *Local) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": backup.ExportName(time.Now())}))
-		log.Printf("%s: %s", userOf(r), what)
+		act(r, what, nil)
 		sw := &sentWriter{w: w}
 		if err := l.backups.Export(r.Context(), sw, o, data, q.Get("stop") == "1", parts); err != nil {
-			log.Printf("%s: %s failed: %v", userOf(r), what, err)
+			act(r, what, err)
 			if !sw.sent {
 				w.Header().Del("Content-Disposition")
 				status := http.StatusBadRequest
@@ -588,11 +760,11 @@ func (l *Local) Handler() http.Handler {
 		}
 		pv, err := l.backups.Upload(o, http.MaxBytesReader(w, r.Body, files.MaxUpload))
 		if err != nil {
-			log.Printf("%s: import upload failed: %v", userOf(r), err)
+			act(r, "import upload", err)
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		log.Printf("%s: import upload: export of %s with %d app(s)", userOf(r), pv.Host, len(pv.Apps))
+		act(r, fmt.Sprintf("import upload: export of %s with %d app(s)", pv.Host, len(pv.Apps)), nil)
 		writeJSON(w, http.StatusOK, pv)
 	})
 	mux.HandleFunc("POST /backup/import/apply", func(w http.ResponseWriter, r *http.Request) {
@@ -608,11 +780,11 @@ func (l *Local) Handler() http.Handler {
 		}
 		what := "import (apps: " + strings.Join(body.Apps, ", ") + "; parts: " + strings.Join(body.Parts, ", ") + ")"
 		if err != nil {
-			log.Printf("%s: %s failed: %v", userOf(r), what, err)
+			act(r, what, err)
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
-		log.Printf("%s: %s started", userOf(r), what)
+		act(r, what+" started", nil)
 		writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
 	})
 	mux.HandleFunc("POST /docker/backups/config", func(w http.ResponseWriter, r *http.Request) {
@@ -640,11 +812,11 @@ func (l *Local) Handler() http.Handler {
 			what = "back up the selected apps"
 		}
 		if err != nil {
-			log.Printf("%s: %s failed: %v", userOf(r), what, err)
+			act(r, what, err)
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
-		log.Printf("%s: %s started", userOf(r), what)
+		act(r, what+" started", nil)
 		writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
 	})
 	mux.HandleFunc("GET /docker/backups/log", func(w http.ResponseWriter, r *http.Request) {
@@ -731,8 +903,75 @@ func (l *Local) Handler() http.Handler {
 	mux.HandleFunc("POST /files/copy", fileOp("copy"))
 	mux.HandleFunc("POST /files/delete", fileOp("delete"))
 	mux.HandleFunc("POST /files/chmod", fileOp("chmod"))
-	mux.HandleFunc("POST /files/extract", fileOp("extract"))
-	mux.HandleFunc("POST /files/compress", fileOp("compress"))
+	// Extract and compress take their options and, with background, run as a job the page
+	// follows through GET /files/jobs (with progress, and a Cancel button).
+	archiveOp := func(op string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Path, To, Name, Format, Into, Conflict string
+				Paths                                  []string
+				Background                             bool
+			}
+			if err := readJSON(r, &body); err != nil {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			a := files.Args{Root: fsRoot(r), Path: body.Path, Paths: body.Paths, To: body.To, Name: body.Name,
+				Format: body.Format, Into: body.Into, Conflict: body.Conflict}
+			names := []string{body.Path}
+			if op == "compress" {
+				names = body.Paths
+			}
+			ps := make([]string, len(names))
+			for i, p := range names {
+				ps[i] = fsWhere(r, p)
+			}
+			what := strings.Join(ps, ", ")
+			if body.Background {
+				job, err := l.fileJobs.Start(fsUser(r), op, a, what)
+				if err != nil {
+					act(r, "files "+op+" "+what, err)
+					writeErr(w, http.StatusConflict, err)
+					return
+				}
+				act(r, "files "+op+" "+what+" started", nil)
+				writeJSON(w, http.StatusAccepted, map[string]any{"job": job})
+				return
+			}
+			var out files.ExtractResult
+			err := l.files.Run(fsUser(r), op, a, nil, &out)
+			if err != nil {
+				act(r, "files "+op+" "+what, err)
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			act(r, "files "+op+" "+what, nil)
+			writeJSON(w, http.StatusOK, map[string]any{"output": out.Path, "skipped": out.Skipped, "renamed": out.Renamed, "replaced": out.Replaced})
+		}
+	}
+	mux.HandleFunc("POST /files/extract", archiveOp("extract"))
+	mux.HandleFunc("POST /files/compress", archiveOp("compress"))
+	mux.HandleFunc("GET /files/jobs", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"jobs": l.fileJobs.List(fsUser(r))}, nil)
+	})
+	// Cancels a running job, or clears a finished one from the list.
+	mux.HandleFunc("POST /files/jobs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		if err := l.fileJobs.Cancel(fsUser(r), r.PathValue("id")); err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	// What's in an archive, for the Extract dialog.
+	mux.HandleFunc("GET /files/archive", func(w http.ResponseWriter, r *http.Request) {
+		var out json.RawMessage
+		err := l.files.Run(fsUser(r), "archive", files.Args{Root: fsRoot(r), Path: r.URL.Query().Get("path")}, nil, &out)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
 	mux.HandleFunc("POST /files/upload", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		a := files.Args{Root: fsRoot(r), Path: q.Get("path"), Name: q.Get("name"), Overwrite: q.Get("overwrite") == "1", Parents: q.Get("parents") == "1"}
@@ -775,6 +1014,9 @@ func (l *Local) Handler() http.Handler {
 		if t := previewType(name); t != "" && q.Get("inline") == "1" && op == "download" {
 			disposition, ctype = "inline", t
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+			// Thumbnails and previews: the browser may keep them a while. The file browser adds
+			// the file's change time to the address, so an edited file gets a new one.
+			w.Header().Set("Cache-Control", "private, max-age=600")
 			if t != "application/pdf" { // browsers refuse to show PDFs in a sandbox
 				w.Header().Set("Content-Security-Policy", "sandbox")
 			}
@@ -782,11 +1024,11 @@ func (l *Local) Handler() http.Handler {
 		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
 		if disposition == "attachment" {
-			log.Printf("%s: files download %s", userOf(r), what)
+			act(r, "files download "+what, nil)
 		}
 		sw := &sentWriter{w: w}
 		if err := l.files.Stream(r.Context(), fsUser(r), op, a, sw); err != nil {
-			log.Printf("%s: download %s failed: %v", userOf(r), what, err)
+			act(r, "files download "+what, err)
 			if !sw.sent {
 				w.Header().Del("Content-Disposition")
 				w.Header().Del("Content-Length")
@@ -842,7 +1084,7 @@ func (l *Local) Handler() http.Handler {
 			writeErr(w, http.StatusNotFound, err)
 			return
 		}
-		log.Printf("%s: gotify token shown", userOf(r))
+		act(r, "gotify token shown", nil)
 		writeJSON(w, http.StatusOK, map[string]string{"token": token})
 	})
 	mux.HandleFunc("POST /features/gotify/test", func(w http.ResponseWriter, r *http.Request) {
@@ -897,6 +1139,9 @@ func (l *Local) Handler() http.Handler {
 	l.adminRoutes(mux)
 	l.storageRoutes(mux)
 	l.networkRoutes(mux)
+	l.moveRoutes(mux)
+	l.vipRoutes(mux)
+	l.clusterRoutes(mux)
 	return mux
 }
 
@@ -962,4 +1207,49 @@ func (s *sentWriter) Write(b []byte) (int, error) {
 		s.sent = true
 	}
 	return s.w.Write(b)
+}
+
+// logQuery reads a container log request: tail (lines per container, default 500), since
+// (15m, 1h, 24h, 7d, or a cursor from an earlier answer), until (a time) and stream.
+func logQuery(r *http.Request) (docker.LogQuery, error) {
+	v := r.URL.Query()
+	q := docker.LogQuery{Stream: v.Get("stream")}
+	switch q.Stream {
+	case "", "stdout", "stderr":
+	default:
+		return q, errors.New("stream must be stdout or stderr")
+	}
+	q.Tail, _ = strconv.Atoi(v.Get("tail"))
+	if q.Tail <= 0 || q.Tail > docker.MaxLogLines {
+		q.Tail = 500
+	}
+	if c := v.Get("cursor"); c != "" {
+		t, err := docker.ParseCursor(c)
+		if err != nil {
+			return q, err
+		}
+		q.Since, q.Tail = t, 0 // everything after the cursor
+	} else if s := v.Get("since"); s != "" {
+		d, ok := map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}[s]
+		if !ok {
+			return q, errors.New("since must be 15m, 1h, 24h or 7d")
+		}
+		q.Since = time.Now().Add(-d)
+	}
+	if u := v.Get("until"); u != "" {
+		t, err := docker.ParseCursor(u)
+		if err != nil {
+			return q, err
+		}
+		q.Until = t
+	}
+	return q, nil
+}
+
+// activityQuery reads ?user=&q=&failed=1&before=&limit= for the activity log.
+func activityQuery(r *http.Request) activity.Query {
+	v := r.URL.Query()
+	before, _ := strconv.ParseInt(v.Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(v.Get("limit"))
+	return activity.Query{User: v.Get("user"), Text: v.Get("q"), Failed: v.Get("failed") == "1", Before: before, Limit: limit}
 }

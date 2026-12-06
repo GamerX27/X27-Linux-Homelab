@@ -2,7 +2,7 @@ package api
 
 import (
 	"errors"
-	"log"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -64,7 +64,10 @@ func rolloutRoutes(api *http.ServeMux, local *Local, store *nodes.Store) {
 	m.Resume()
 
 	api.HandleFunc("GET /api/rollout", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"job": m.Get()})
+		host, _ := os.Hostname()
+		// The host lets the update page tell the main node's answer from a stand-in's: a member
+		// holding the virtual IP while the main node reboots answers with its own empty update.
+		writeJSON(w, http.StatusOK, map[string]any{"job": m.Get(), "host": host})
 	})
 	api.HandleFunc("POST /api/rollout", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Nodes []string }
@@ -96,7 +99,7 @@ func rolloutRoutes(api *http.ServeMux, local *Local, store *nodes.Store) {
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
-		log.Printf("%s: started OS update %s on %d node(s)", userOf(r), j.ID, len(targets))
+		act(r, fmt.Sprintf("start OS update %s on %d node(s)", j.ID, len(targets)), nil)
 		writeJSON(w, http.StatusOK, map[string]any{"job": j})
 	})
 	api.HandleFunc("POST /api/rollout/stop", func(w http.ResponseWriter, r *http.Request) {

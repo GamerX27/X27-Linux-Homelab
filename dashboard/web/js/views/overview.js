@@ -1,15 +1,18 @@
 import { h, clear, meter, sparkline, bytes, rate, duration, pct, autoPending, nextRun, release } from '../ui.js';
 
 // Refreshes every 3 s while open; keeps a minute of CPU and memory history client-side.
-export function renderOverview(el, { api }) {
+export function renderOverview(el, { api, node }) {
+  const tabLink = (tab) => `#/n/${encodeURIComponent(node.id)}/${tab}`;
+  const hubLink = (path) => `#/${path}?node=${encodeURIComponent(node.id)}`;
   const hist = { cpu: [], mem: [] };
   let timer, stopped = false;
   const err = h('div.notice.warn.hidden');
   const content = h('div.stack', h('div.card.empty', 'Loading…'));
   clear(el, h('div.stack', err, content));
 
-  const tile = (label, value, unit, detail, extra) =>
-    h('div.card.tile', h('div.label', label), h('div.value', value, unit ? h('small', unit) : null),
+  // A tile; with href it's a link to the tab with more about it.
+  const tile = (label, value, unit, detail, extra, href) =>
+    h(href ? 'a.card.tile.tile-link' : 'div.card.tile', { href }, h('div.label', label), h('div.value', value, unit ? h('small', unit) : null),
       detail ? h('div.detail', detail) : null, extra);
 
   async function tick() {
@@ -35,10 +38,10 @@ export function renderOverview(el, { api }) {
         + (s.swapTotal ? ` · swap ${bytes(s.swapUsed)}` : ''), sparkline(hist.mem)),
       tile('Uptime', duration(s.uptimeSec), null, `since ${new Date(Date.now() - s.uptimeSec * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`),
       docker
-        ? tile('Containers', docker.ContainersRunning, `of ${docker.Containers} running`, `${docker.Images} images · Docker ${docker.ServerVersion}`)
-        : tile('Containers', '—', null, dockerError || 'Docker unavailable'));
+        ? tile('Containers', docker.ContainersRunning, `of ${docker.Containers} running`, `${docker.Images} images · Docker ${docker.ServerVersion}`, null, hubLink('docker'))
+        : tile('Containers', '—', null, dockerError || 'Docker unavailable', null, hubLink('docker/engine')));
 
-    const disks = h('div.card', h('h2', 'Storage'),
+    const disks = h('div.card', h('h2', 'Disks'),
       s.disks?.length ? s.disks.map((d) => {
         const p = d.total ? d.used / d.total * 100 : 0;
         return h('div.meter-row', h('span.what', { title: d.mount }, d.mount, h('span.faint', ` ${d.fs}`)),
@@ -59,14 +62,14 @@ export function renderOverview(el, { api }) {
       h('dt', 'Hostname'), h('dd', info.hostname),
       h('dt', 'OS'), h('dd', info.prettyName || '—'),
       h('dt', 'Image version'), h('dd', h('span.mono', summary.version || '—'),
-        summary.updateAvailable ? h('span.badge', { class: autoPending(summary) ? '' : 'update', style: { marginLeft: '8px' } },
+        summary.updateAvailable ? h('a.badge.gap-left', { class: autoPending(summary) ? '' : 'update', href: tabLink('updates') },
           `${release(summary.updateVersion) || 'Update'} available${autoPending(summary) ? ` · installs ${nextRun(summary.autoUpdateNext)}` : ''}`) : null,
-        summary.updateStaged ? h('span.badge.warn', { style: { marginLeft: '8px' } }, 'update downloaded, reboot to apply') : null),
+        summary.updateStaged ? h('a.badge.warn.gap-left', { href: tabLink('updates') }, 'update downloaded, reboot to apply') : null),
       h('dt', 'Kernel'), h('dd', h('span.mono', info.kernel)),
       h('dt', 'CPU'), h('dd', info.cpuModel || '—'),
       h('dt', 'Dashboard'), h('dd', h('span.mono', summary.dashboardVersion))));
 
-    clear(content, tiles, h('div.grid.two', sys, disks), h('div.grid.two', net, temps));
+    clear(content, tiles, h('div.grid.two', sys, disks), temps ? h('div.grid.two', net, temps) : net);
   }
 
   tick();

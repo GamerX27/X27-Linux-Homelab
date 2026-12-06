@@ -1,0 +1,23 @@
+services:
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:8096"
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+[[- if .GPU]][[if eq .GPU.Vendor "intel"]]
+      # Intel's OpenCL runtime, for full HDR tone mapping (HDR10, HLG and Dolby Vision).
+      - DOCKER_MODS=linuxserver/mods:jellyfin-opencl-intel
+[[- end]][[end]]
+    volumes:
+      - ./config:/config
+      - "[[.Opt.media]]:/media"
+[[- if .GPU]][[if eq .GPU.Vendor "nvidia"]][[template "nvidia" .]][[else]]
+    # The image gives its user access to /dev/dri itself, so no group_add is needed.
+    devices:
+      - /dev/dri:/dev/dri
+[[- end]][[end]]

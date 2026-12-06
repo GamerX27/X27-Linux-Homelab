@@ -78,7 +78,7 @@ func (s *Store) List() []Token {
 	return out
 }
 
-// Export returns the tokens with their hashes, for Backup → Export & import.
+// Export returns the tokens with their hashes, for System → Export & import.
 func (s *Store) Export() []Token {
 	s.mu.Lock()
 	defer s.mu.Unlock()

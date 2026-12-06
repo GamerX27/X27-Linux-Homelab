@@ -1,0 +1,26 @@
+{
+  "name": "File Browser",
+  "category": "Files",
+  "description": "Browse, upload, share and edit files in a folder from any web browser.",
+  "website": "https://filebrowser.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8081"
+    },
+    {
+      "id": "files",
+      "label": "Folder to share",
+      "kind": "folder",
+      "default": "./files"
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "database",
+    "config"
+  ],
+  "notes": "On its first start File Browser makes an admin user with a random password: open the app's logs (the log button on its row) to read it, then change it."
+}

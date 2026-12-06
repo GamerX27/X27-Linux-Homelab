@@ -1,4 +1,4 @@
-import { h, clear, confirmAction, toast, modal, when } from '../ui.js';
+import { h, clear, confirmAction, toast, modal, when, card, table, helpFold } from '../ui.js';
 import * as api from '../api.js';
 
 // What an MCP token may do. The server enforces it; this only explains it.
@@ -13,7 +13,7 @@ function snippet(label, text) {
   const copy = h('button.btn.ghost.small', { onclick: async () => {
     try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Couldn\'t copy', true); }
   } }, 'Copy');
-  return h('div.stack', { style: { gap: '4px' } }, h('div.row', h('strong', label), h('span.spacer'), copy), h('pre.output', text));
+  return h('div.stack.snippet', h('div.row', h('strong', label), h('span.spacer'), copy), h('pre.output', text));
 }
 
 // The MCP server's name in clients: homelab-<hostname>, so several dashboards don't clash.
@@ -26,11 +26,14 @@ function setupSnippets(secret, me) {
   const name = serverName(me);
   const tok = secret || 'PASTE-YOUR-TOKEN-HERE';
   const selfSigned = location.protocol === 'https:';
-  const pem = `~/.config/homelab/${name}.pem`;
-  const note = (...text) => h('p.faint', { style: { margin: 0 } }, ...text);
+  // Every dashboard's certificate goes in certs/, and NODE_EXTRA_CA_CERTS points at one bundle
+  // built from them: it holds a single file, so one variable per dashboard would overwrite the last.
+  const certs = '~/.config/homelab/certs';
+  const bundle = '~/.config/homelab/homelab-ca.pem';
+  const note = (...text) => h('p.faint', ...text);
   const step = (title, ...body) => h('li', h('strong', title), ...body);
   const env = { AUTH_HEADER: `Bearer ${tok}` };
-  if (selfSigned) env.NODE_EXTRA_CA_CERTS = `/home/<you>/.config/homelab/${name}.pem`;
+  if (selfSigned) env.NODE_EXTRA_CA_CERTS = '/home/<you>/.config/homelab/homelab-ca.pem';
   // The header goes through an env variable because some clients split args on spaces.
   const stdio = { mcpServers: { [name]: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${AUTH_HEADER}'], env } } };
 
@@ -41,13 +44,13 @@ function setupSnippets(secret, me) {
       selfSigned ? step('Download this dashboard\'s certificate',
         note('It\'s self-signed, so Claude Code has to be told to trust it. ',
           h('a', { href: '/ca.pem', download: `${name}.pem` }, `Download ${name}.pem`),
-          me?.fingerprint ? [' and check that its fingerprint is ', h('code', me.fingerprint), ' (also under System → Settings → Dashboard).'] : '.'),
-        snippet('Put it where Claude Code will find it', `mkdir -p ~/.config/homelab\nmv ~/Downloads/${name}.pem ${pem}`)) : null,
-      selfSigned ? step('Trust it in every terminal',
-        snippet('bash or zsh', `echo 'export NODE_EXTRA_CA_CERTS=${pem}' >> ~/.bashrc   # ~/.zshrc for zsh`),
-        snippet('fish', `set -Ux NODE_EXTRA_CA_CERTS ${pem}`),
-        note('This only takes effect in a new terminal. It holds one file: for several dashboards, combine them with ',
-          h('code', 'cat ~/.config/homelab/*.pem > ~/.config/homelab/all.pem'), ' and point it at all.pem.')) : null,
+          me?.fingerprint ? [' and check that its fingerprint is ', h('code', me.fingerprint), ' (also under System → Network → Dashboard access).'] : '.'),
+        snippet('Add it to your trusted certificates', `mkdir -p ${certs}\nmv ~/Downloads/${name}.pem ${certs}/\ncat ${certs}/*.pem > ${bundle}`),
+        note('The last line rebuilds ', h('code', 'homelab-ca.pem'), ' from every dashboard\'s certificate, so run it again whenever you add or replace one.')) : null,
+      selfSigned ? step('Trust them in every terminal',
+        snippet('bash or zsh', `echo 'export NODE_EXTRA_CA_CERTS=${bundle}' >> ~/.bashrc   # ~/.zshrc for zsh`),
+        snippet('fish', `set -Ux NODE_EXTRA_CA_CERTS ${bundle}`),
+        note('Only once: the same line covers every dashboard you add later. It takes effect in a new terminal.')) : null,
       step('Add the server',
         snippet('Run once', `claude mcp add --scope user --transport http ${name} ${url} --header "Authorization: Bearer ${tok}"`),
         note(h('code', '--scope user'), ' makes it available in every folder; without it, only in the folder you run it from.',
@@ -56,14 +59,16 @@ function setupSnippets(secret, me) {
         note('Start Claude Code from a new terminal and type ', h('code', '/mcp'), ': ', h('code', name), ' should say connected.'),
         h('ul.faint.setup-trouble',
           selfSigned ? h('li', h('code', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'), ' or ', h('code', 'self-signed certificate'),
-            ': the certificate isn\'t trusted yet. Check "Trust it in every terminal", then start Claude Code from a new terminal.') : null,
+            ': the certificate isn\'t trusted yet. ', h('code', 'grep -c BEGIN $NODE_EXTRA_CA_CERTS'),
+            ' should count one per dashboard; if it fails or counts too few, redo the last two steps. ',
+            'A terminal opened before the change, and a Claude Code started from it, keep the old value: quit Claude Code and start it from a new terminal.') : null,
           h('li', h('code', '401'), ' or ', h('code', 'no bearer token'), ': the token is wrong or incomplete. Run ',
             h('code', `claude mcp remove ${name} --scope user`), ' and add it again with the whole token.')))),
 
     h('h3.setup-head', 'LM Studio, Claude Desktop, Cursor and other desktop apps'),
     snippet('mcp.json', JSON.stringify(stdio, null, 2)),
     note('Runs the server through the ', h('code', 'mcp-remote'), ' bridge, so it needs Node.js (', h('code', 'npx'), ') on that computer.',
-      selfSigned ? [' Use the certificate downloaded above, with an absolute path: ', h('code', '~'), ' isn\'t expanded in ', h('code', 'env'), '.'] : null,
+      selfSigned ? [' It uses the ', h('code', 'homelab-ca.pem'), ' bundle from above, with an absolute path: ', h('code', '~'), ' isn\'t expanded in ', h('code', 'env'), '.'] : null,
       ' In LM Studio: Program → Install → Edit ', h('code', 'mcp.json'), ', and replace an existing ', h('code', 'url'), '/', h('code', 'headers'), ' entry with this one.'),
 
     h('h3.setup-head', 'Other clients'),
@@ -96,7 +101,7 @@ export function renderIntegrations(el, { menuButton }) {
     const err = h('div.error-text');
     const r = await modal('New MCP token', h('div.stack',
       h('label.field', 'Name', name), h('label.field', 'Access', scope), h('label.field', 'Expires after', days),
-      h('p.faint', { style: { margin: 0 } }, 'The client acts as you, on every node, with the access you pick. Admin can reboot nodes and change the OS.'), err), [
+      h('p.faint', 'The client acts as you, on every node, with the access you pick. Admin can reboot nodes and change the OS.'), err), [
       { label: 'Cancel', value: null },
       { label: 'Create token', class: 'primary', onclick: async () => {
         try { return await api.post('/api/tokens', { name: name.value, scope: scope.value, days: Number(days.value) }); }
@@ -123,21 +128,20 @@ export function renderIntegrations(el, { menuButton }) {
         try { await api.del(`/api/tokens/${t.id}`); toast('Token revoked.'); load(); } catch (e) { toast(e.message, true); }
       } }, 'Revoke'))));
     clear(content,
-      h('div.card',
-        h('div.card-head', h('h2', 'AI clients (MCP)'), h('button.btn.primary', { onclick: newToken }, 'New token')),
-        h('p.muted', { style: { marginTop: 0 } }, 'AI programs that speak the ',
-          h('a', { href: 'https://modelcontextprotocol.io', target: '_blank', rel: 'noopener' }, 'Model Context Protocol'),
+      card({
+        title: 'AI clients (MCP)',
+        actions: h('button.btn.primary', { onclick: newToken }, 'New token…'),
+        intro: ['AI programs that speak the ', h('a', { href: 'https://modelcontextprotocol.io', target: '_blank', rel: 'noopener' }, 'Model Context Protocol'),
           ' (Claude Code, Claude Desktop, LM Studio, Cursor…) connect to ', h('code', `${location.origin}/mcp`),
-          ' with a token. They can then look at, and with enough access manage, every node.'),
-        tokens.length ? h('div.table-wrap', h('table',
-          h('thead', h('tr', h('th', 'Name'), h('th', 'Access'), h('th', 'Created'), h('th', 'Last used'), h('th', 'Expires'), h('th', ''))),
-          h('tbody', rows))) : h('div.faint', 'No tokens yet.')),
-      h('div.card', h('h2', 'Connecting a client'), h('div.stack', setupSnippets('', me))),
-      h('div.card', h('h2', `Tools (${list.length})`),
-        h('p.muted', { style: { marginTop: 0 } }, 'There\'s no tool for files, the terminal or secrets: Gotify tokens, .env values and passwords never reach a model.'),
-        h('div.table-wrap', h('table',
-          h('thead', h('tr', h('th', 'Tool'), h('th', 'Access'), h('th', 'What it does'))),
-          h('tbody', list.map((t) => h('tr', h('td.mono', t.name), h('td', scopeBadge(t.scope)), h('td.muted', t.description))))))));
+          ' with a token, and can then look at, and with enough access manage, every node.'],
+      },
+      table(['Name', 'Access', 'Created', 'Last used', 'Expires', ''], rows, 'No tokens yet.'),
+      // The setup guide is long: open while there's no token yet, folded away after.
+      h('div.card-section', helpFold(h('div.stack', setupSnippets('', me)), { summary: 'How to connect a client', open: !tokens.length }))),
+      card({ title: `Tools (${list.length})`,
+        intro: 'There\'s no tool for files, the terminal or secrets: Gotify tokens, .env values and passwords never reach a model.' },
+      helpFold(table(['Tool', 'Access', 'What it does'],
+        list.map((t) => h('tr', h('td.mono', t.name), h('td', scopeBadge(t.scope)), h('td.muted', t.description)))), { summary: 'Show every tool' })));
   }
 
   load();

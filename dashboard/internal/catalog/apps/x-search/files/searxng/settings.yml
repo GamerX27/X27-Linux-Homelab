@@ -1,0 +1,15 @@
+# SearXNG behind X-Search: JSON output is what lets X-Search query it
+# server-side. Edit freely (engines, tabs, languages) and restart the stack.
+
+use_default_settings: true
+
+server:
+  secret_key: "[[.Secret.searxkey]]"
+  limiter: false
+  image_proxy: true
+
+search:
+  autocomplete: "duckduckgo"
+  formats:
+    - html
+    - json

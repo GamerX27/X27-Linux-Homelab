@@ -1,0 +1,23 @@
+{
+  "name": "Kavita",
+  "category": "Media",
+  "description": "Reading server for comics, manga and ebooks, with a fast web reader and OPDS support.",
+  "website": "https://www.kavitareader.com",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "5000"
+    },
+    {
+      "id": "library",
+      "label": "Library folder",
+      "kind": "folder",
+      "default": "./library",
+      "help": "Kavita sees it as /library."
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open Kavita, create the admin account and add a library pointing at /library."
+}

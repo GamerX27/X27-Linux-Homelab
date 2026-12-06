@@ -25,13 +25,15 @@ type StackJob struct {
 	ID         int64  `json:"id"`
 	Stack      string `json:"stack"`
 	Action     string `json:"action"`
-	Phase      string `json:"phase"` // running, checking, done, failed
+	Phase      string `json:"phase"` // running (install: pulling, starting), checking, done, failed
 	LastLine   string `json:"lastLine,omitempty"`
 	Error      string `json:"error,omitempty"`
 	Warning    string `json:"warning,omitempty"`   // done, but a container isn't well
 	Container  string `json:"container,omitempty"` // the container the warning is about
 	StartedAt  int64  `json:"startedAt"`
 	FinishedAt int64  `json:"finishedAt,omitempty"`
+	// An install's image downloads, while and after it pulls.
+	Pull *PullProgress `json:"pull,omitempty"`
 }
 
 func (j *StackJob) Running() bool { return j.FinishedAt == 0 }
@@ -171,6 +173,9 @@ func (s *StackJobs) Start(o Owner, name, action string, deleteFolder bool) (Stac
 	if err != nil {
 		return StackJob{}, err
 	}
+	if action == "install" {
+		return s.start(name, action, func() (string, error) { return s.install(p, name) })
+	}
 	return s.start(name, action, func() (string, error) {
 		for _, st := range steps {
 			s.logLine(name, "$ docker compose "+strings.Join(st, " "))
@@ -283,3 +288,76 @@ func (s *StackJobs) watch(name string) string {
 var tsRe = regexp.MustCompile(`(?m)^\d{4}-\d\d-\d\dT[0-9:.]+Z `)
 
 func stripTimestamps(s string) string { return tsRe.ReplaceAllString(s, "") }
+
+// install starts a freshly installed app in steps the UI can show: download its images
+// (with byte progress), start it, then check that its containers stay up.
+func (s *StackJobs) install(p Project, name string) (string, error) {
+	stream := func(phase string, step ...string) error {
+		s.logLine(name, "$ docker compose "+strings.Join(step, " "))
+		args := append([]string{"compose", "--ansi", "never", "--progress", "plain"}, composeArgs(p, step...)[1:]...)
+		_, err := run.Stream(15*time.Minute, func(l string) { s.logLine(name, l) }, "docker", args...)
+		return err
+	}
+	s.phase(name, "pulling")
+	out, err := run.Cmd(time.Minute, "docker", composeArgs(p, "config", "--images")...)
+	if err != nil {
+		return "", err
+	}
+	var images []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !contains(images, l) {
+			images = append(images, l)
+		}
+	}
+	prog := &PullProgress{Images: len(images)}
+	var doneBytes, doneTotal int64
+	var doneLayers, doneLayersDone int
+	set := func() { s.update(name, func(j *stackJob) { cp := *prog; j.job.Pull = &cp }) }
+	set()
+	fallback := false
+	for _, img := range images {
+		prog.Image = img
+		set()
+		s.logLine(name, "Downloading "+img)
+		err := s.c.Pull(img, func(ls layerState) {
+			d, t, n, nd := ls.sum()
+			prog.Done, prog.Total = doneBytes+d, doneTotal+t
+			prog.Layers, prog.LayersDone = doneLayers+n, doneLayersDone+nd
+			set()
+		})
+		if err != nil {
+			// A private registry, a rate limit…: let compose try, with the host's logins.
+			s.logLine(name, "Couldn't download "+img+" directly ("+err.Error()+"); trying docker compose pull")
+			fallback = true
+			break
+		}
+		doneBytes, doneTotal, doneLayers, doneLayersDone = prog.Done, prog.Total, prog.Layers, prog.LayersDone
+		prog.ImagesDone++
+		set()
+		s.logLine(name, "Downloaded "+img)
+	}
+	if fallback {
+		if err := stream("pulling", "pull"); err != nil {
+			return "", err
+		}
+		prog.ImagesDone = prog.Images
+	}
+	prog.Image = ""
+	set()
+	s.phase(name, "starting")
+	if err := stream("starting", "up", "-d"); err != nil {
+		return "", err
+	}
+	s.phase(name, "checking")
+	s.logLine(name, "Checking that the containers stay up…")
+	return s.watch(name), nil
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

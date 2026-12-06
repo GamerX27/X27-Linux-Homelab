@@ -1,0 +1,278 @@
+package catalog
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/hardware"
+)
+
+var testHW = hardware.Info{GPUs: []hardware.GPU{
+	{ID: "renderD128", Vendor: "intel", Name: "Intel UHD Graphics 630", Render: "/dev/dri/renderD128", GIDs: []int{105, 39}, Usable: true},
+	{ID: "renderD129", Vendor: "amd", Name: "AMD Radeon", Render: "/dev/dri/renderD129", GIDs: []int{105}, Usable: true},
+	{ID: "nvidia0", Vendor: "nvidia", Name: "NVIDIA GeForce RTX 3060", Usable: true},
+	{ID: "nvidia1", Vendor: "nvidia", Name: "Broken", Problem: "no runtime"},
+}}
+
+// Every app renders with its defaults and with each GPU it supports, and the result is
+// valid compose (checked with docker compose when it's installed).
+func TestEveryAppRenders(t *testing.T) {
+	if len(List()) < 10 {
+		t.Fatalf("only %d apps", len(List()))
+	}
+	_, dockerErr := exec.LookPath("docker")
+	for _, a := range List() {
+		if _, err := os.Stat(filepath.Join("..", "..", "web", "appicons", a.Icon)); err != nil {
+			t.Errorf("%s: icon %s: %v", a.ID, a.Icon, err)
+		}
+		gpus := []string{""}
+		if a.GPU != nil {
+			for _, g := range testHW.GPUs {
+				if g.Usable && contains(a.GPU.Vendors, g.Vendor) {
+					gpus = append(gpus, g.ID)
+				}
+			}
+		}
+		for _, g := range gpus {
+			r, err := a.Render(Install{Name: a.ID, GPU: g}, 1000, 1000, "Europe/Oslo", testHW)
+			if err != nil {
+				t.Fatalf("%s gpu=%q: %v", a.ID, g, err)
+			}
+			if strings.Contains(r.Compose, "[[") || strings.Contains(r.Compose, "<no value>") {
+				t.Errorf("%s: unrendered template:\n%s", a.ID, r.Compose)
+			}
+			if a.WebPort == "" && a.WebFixed == 0 {
+				t.Errorf("%s: no web port", a.ID)
+			}
+			if dockerErr == nil {
+				dir := t.TempDir()
+				os.WriteFile(filepath.Join(dir, "compose.yml"), []byte(r.Compose), 0o600)
+				os.WriteFile(filepath.Join(dir, ".env"), []byte(r.Env), 0o600)
+				if out, err := exec.Command("docker", "compose", "--project-directory", dir, "-f", filepath.Join(dir, "compose.yml"), "config", "-q").CombinedOutput(); err != nil {
+					t.Errorf("%s gpu=%q: compose invalid: %s\n%s", a.ID, g, out, r.Compose)
+				}
+			}
+		}
+	}
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestJellyfinGPU(t *testing.T) {
+	a, _ := Get("jellyfin")
+	r, err := a.Render(Install{Name: "jellyfin", GPU: "renderD128", Options: map[string]string{"media": "/var/mnt/media/"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"lscr.io/linuxserver/jellyfin", "/dev/dri:/dev/dri", "jellyfin-opencl-intel", `"/var/mnt/media:/media"`, "PUID=1000"} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	x := r.Files["config/encoding.xml"]
+	if !strings.HasPrefix(x, "<?xml") || !strings.Contains(x, "<HardwareAccelerationType>qsv<") || !strings.Contains(x, "<VaapiDevice>/dev/dri/renderD128<") ||
+		!strings.Contains(x, "<EnableTonemapping>true<") || !strings.Contains(x, "<EnableVppTonemapping>true<") {
+		t.Errorf("encoding.xml:\n%s", x)
+	}
+	r, _ = a.Render(Install{Name: "jellyfin", GPU: "renderD129"}, 1000, 1000, "UTC", testHW)
+	if strings.Contains(r.Compose, "DOCKER_MODS") || !strings.Contains(r.Files["config/encoding.xml"], ">vaapi<") || !strings.Contains(r.Files["config/encoding.xml"], "<EnableTonemapping>false<") {
+		t.Errorf("amd:\n%s\n%s", r.Compose, r.Files["config/encoding.xml"])
+	}
+	r, _ = a.Render(Install{Name: "jellyfin", GPU: "nvidia0"}, 1000, 1000, "UTC", testHW)
+	if !strings.Contains(r.Compose, `device_ids: ["0"]`) || strings.Contains(r.Compose, "/dev/dri") || !strings.Contains(r.Files["config/encoding.xml"], ">nvenc<") {
+		t.Errorf("nvidia:\n%s\n%s", r.Compose, r.Files["config/encoding.xml"])
+	}
+	r, _ = a.Render(Install{Name: "jellyfin"}, 1000, 1000, "UTC", testHW)
+	if len(r.Files) != 0 || strings.Contains(r.Compose, "devices") {
+		t.Errorf("no GPU still got %v\n%s", r.Files, r.Compose)
+	}
+	if _, err := a.Render(Install{Name: "jellyfin", GPU: "nvidia1"}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Error("an unusable GPU was accepted")
+	}
+}
+
+func TestImmichGPU(t *testing.T) {
+	a, _ := Get("immich")
+	r, _ := a.Render(Install{Name: "photos", GPU: "renderD128"}, 1000, 1000, "UTC", testHW)
+	if !strings.Contains(r.Compose, "release}-openvino") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 2 {
+		t.Errorf("intel:\n%s", r.Compose)
+	}
+	r, _ = a.Render(Install{Name: "photos", GPU: "renderD129"}, 1000, 1000, "UTC", testHW)
+	if strings.Contains(r.Compose, "release}-") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 1 {
+		t.Errorf("amd: ML should stay on the CPU:\n%s", r.Compose)
+	}
+	r, _ = a.Render(Install{Name: "photos", GPU: "nvidia0"}, 1000, 1000, "UTC", testHW)
+	if !strings.Contains(r.Compose, "release}-cuda") || strings.Count(r.Compose, "driver: nvidia") != 2 {
+		t.Errorf("nvidia:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Compose, "container_name: photos_server") {
+		t.Error("container names don't follow the stack name")
+	}
+	if !strings.Contains(r.Env, "DB_PASSWORD=") || len(strings.TrimSpace(strings.SplitN(strings.SplitN(r.Env, "DB_PASSWORD=", 2)[1], "\n", 2)[0])) < 20 {
+		t.Errorf("no generated password:\n%s", r.Env)
+	}
+}
+
+func TestOptionChecks(t *testing.T) {
+	a, _ := Get("jellyfin")
+	for _, bad := range []map[string]string{
+		{"port": "0"}, {"port": "70000"}, {"port": "abc"},
+		{"media": "../etc"}, {"media": "/x/../etc"}, {"media": "media"}, {"media": "/a:b"}, {"media": `/a"b`}, {"media": "/a$b"}, {"media": "/a\nb"},
+	} {
+		if _, err := a.Render(Install{Name: "j", Options: bad}, 1, 1, "UTC", testHW); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+	q, _ := Get("qbittorrent")
+	if _, err := q.Render(Install{Name: "q", Options: map[string]string{"port": "6881"}}, 1, 1, "UTC", testHW); err == nil {
+		t.Error("two options on one port were accepted")
+	}
+}
+
+func TestBusy(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "tcp"), []byte(`  sl  local_address rem_address   st
+   0: 00000000:1F90 00000000:0000 0A 00000000:00000000
+   1: 0100007F:0050 0100007F:9999 01 00000000:00000000
+`), 0o644)
+	os.WriteFile(filepath.Join(dir, "udp6"), []byte(`  sl  local_address rem_address   st
+   0: 00000000000000000000000000000000:0035 00000000000000000000000000000000:0000 07
+`), 0o644)
+	got := busy(dir, []Port{{Port: 8080, Proto: "tcp"}, {Port: 80, Proto: "tcp"}, {Port: 53, Proto: "both"}, {Port: 9000, Proto: "tcp"}}, map[string]bool{"9000/tcp": true})
+	if strings.Join(got, ",") != "8080/tcp,53/udp,9000/tcp" {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestArrStack(t *testing.T) {
+	a, ok := Get("arr-stack")
+	if !ok {
+		t.Fatal("no arr-stack")
+	}
+	r, err := a.Render(Install{Name: "arr", Options: map[string]string{"data": "/var/mnt/media"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, svc := range []string{"qbittorrent", "prowlarr", "flaresolverr", "sonarr", "radarr", "bazarr", "seerr"} {
+		if !strings.Contains(r.Compose, "container_name: arr_"+svc) {
+			t.Errorf("no %s", svc)
+		}
+	}
+	if strings.Count(r.Compose, `"/var/mnt/media:/data"`) != 5 { // init, qbittorrent, sonarr, radarr, bazarr
+		t.Errorf("data folder not shared:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Notes, "port 8080") {
+		t.Errorf("notes: %s", r.Notes)
+	}
+}
+
+func TestXSearch(t *testing.T) {
+	a, ok := Get("x-search")
+	if !ok {
+		t.Fatal("no x-search")
+	}
+	r, err := a.Render(Install{Name: "search", Options: map[string]string{"name": "Home Search"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, "git.xlabsx27.com/x27/x-search") || !strings.Contains(r.Compose, "SEARXNG_URL: http://searxng:8080") {
+		t.Errorf("compose:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Compose, "SITE_NAME: Home Search") {
+		t.Errorf("site name not rendered:\n%s", r.Compose)
+	}
+	// Only X-Search is published; SearXNG stays inside the stack.
+	if strings.Count(r.Compose, "ports:") != 1 {
+		t.Errorf("searxng should not publish a port:\n%s", r.Compose)
+	}
+	s := r.Files["searxng/settings.yml"]
+	if s == "" || !strings.Contains(s, "- json") || strings.Contains(s, "[[") {
+		t.Errorf("settings.yml:\n%s", s)
+	}
+	key := strings.SplitN(strings.SplitN(s, `secret_key: "`, 2)[1], `"`, 2)[0]
+	if !secretRe.MatchString(key) {
+		t.Errorf("secret key %q not generated", key)
+	}
+}
+
+func TestArchiver(t *testing.T) {
+	a, ok := Get("x-yt-dlp-archiver")
+	if !ok {
+		t.Fatal("no x-yt-dlp-archiver")
+	}
+	r, err := a.Render(Install{Name: "arch", Options: map[string]string{
+		"media": "/var/mnt/media", "jellyfinurl": "http://192.168.1.10:8096", "jellyfinkey": "k123", "maxdl": "4",
+	}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"network_mode: host", `"/var/mnt/media:/var/mnt/media"`, "http://localhost:3050/api/health"} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	for _, want := range []string{
+		"WEBUI_PORT=3050", "MAX_CONCURRENT_DOWNLOADS=4", "PUID=1000", "PGID=1000",
+		"JELLYFIN_URL=http://192.168.1.10:8096", "JELLYFIN_MEDIA_PATH=/var/mnt/media",
+		"JELLYFIN_MEDIA_MOUNT=/var/mnt/media:/var/mnt/media",
+	} {
+		if !strings.Contains(r.Env, want) {
+			t.Errorf("env lacks %q:\n%s", want, r.Env)
+		}
+	}
+	// Defaults: a relative folder mounts at a fixed path, empty Jellyfin values stay empty.
+	r, err = a.Render(Install{Name: "arch"}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, `"./media:/app/media"`) {
+		t.Errorf("relative folder:\n%s", r.Compose)
+	}
+	for _, want := range []string{"JELLYFIN_URL=\n", "JELLYFIN_API_KEY=\n", "JELLYFIN_MEDIA_PATH=/app/media", "JELLYFIN_MEDIA_MOUNT=./media:/app/media"} {
+		if !strings.Contains(r.Env, want) {
+			t.Errorf("env lacks %q:\n%s", want, r.Env)
+		}
+	}
+	// Host network, but the fixed port is still checked for busy.
+	if len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
+		t.Errorf("ports %v", r.Ports)
+	}
+}
+
+func TestNextcloud(t *testing.T) {
+	a, ok := Get("nextcloud")
+	if !ok {
+		t.Fatal("no nextcloud")
+	}
+	r, err := a.Render(Install{Name: "cloud"}, 1000, 1000, "Europe/Oslo", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := strings.SplitN(strings.SplitN(r.Env, "ADMIN_PASSWORD=", 2)[1], "\n", 2)[0]
+	db := strings.SplitN(strings.SplitN(r.Env, "DB_PASSWORD=", 2)[1], "\n", 2)[0]
+	if !secretRe.MatchString(admin) || !secretRe.MatchString(db) || admin == db {
+		t.Errorf("passwords not generated and distinct: admin %q db %q", admin, db)
+	}
+	for _, want := range []string{
+		"docker.io/library/nextcloud:stable", "POSTGRES_HOST: db", "REDIS_HOST: redis",
+		"NEXTCLOUD_ADMIN_USER: admin", "NEXTCLOUD_TRUSTED_DOMAINS: localhost", "TZ: Europe/Oslo",
+		"chown 33:33", "entrypoint: /cron.sh",
+	} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	if !strings.Contains(r.Notes, admin) {
+		t.Errorf("notes lack the admin password:\n%s", r.Notes)
+	}
+}

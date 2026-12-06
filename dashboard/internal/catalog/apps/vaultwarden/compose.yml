@@ -1,0 +1,12 @@
+services:
+  vaultwarden:
+    image: vaultwarden/server:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:80"
+    environment:
+      - SIGNUPS_ALLOWED=true
+      - TZ=[[.TZ]]
+    volumes:
+      - ./data:/data

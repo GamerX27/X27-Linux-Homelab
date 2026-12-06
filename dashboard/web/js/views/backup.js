@@ -1,19 +1,9 @@
-import { h, clear, bytes, busy, confirmAction, modal, toast, icon, when, menu, menuOpen, modalOpen } from '../ui.js';
+import { h, clear, bytes, busy, confirmAction, modal, toast, icon, when, menu, menuOpen, modalOpen, ago, table, card, subhead, kv,
+  loadingCard, errorNotice, scheduleFields } from '../ui.js';
 import { csrfToken } from '../api.js';
-import { WEEKDAYS } from './features.js';
 
 const jobRunning = (j) => !!j && !j.finishedAt;
-
-function ago(unix) {
-  const d = (Date.now() / 1000 - unix);
-  if (d < 3600) return `${Math.round(d / 60)} min ago`;
-  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
-  return `${Math.round(d / 86400)} d ago`;
-}
-
-const table = (head, rows, empty) => rows.length
-  ? h('div.table-wrap', h('table', h('thead', h('tr', head.map((x) => h('th', x)))), h('tbody', rows)))
-  : h('div.empty', empty);
+const shortAgo = (unix) => when(unix).replace(/^.*\((.*)\)$/, '$1');
 
 // Starts a backup of apps (the saved selection when empty); stopsSome warns first.
 // Returns the job, or nothing when cancelled or refused.
@@ -22,13 +12,13 @@ export async function backupNow(api, apps, stopsSome = true, btn, here = false) 
     `${apps.length ? apps.join(', ') : 'The selected apps'} ${apps.length === 1 ? 'is' : 'are'} stopped while the folder is packed, then started again.`, 'Back up', false)) return null;
   const run = () => api.post('/docker/backups/run', { apps });
   const r = btn ? await busy(btn, run, '') : await run().catch((e) => { toast(e.message, true); });
-  if (r?.job) toast(here ? 'Backup started.' : 'Backup started. Progress shows under Backup.');
+  if (r?.job) toast(here ? 'Backup started.' : 'Backup started. Progress shows under Docker → Backups.');
   return r?.job || null;
 }
 
 // The running or last backup or import's output, refreshed while it runs.
 async function showBackupLog(api, title = 'Backup log') {
-  const pre = h('pre.output', { style: { maxHeight: '60vh' } }, 'Loading…');
+  const pre = h('pre.output.tall', 'Loading…');
   let t, open = true;
   const tick = async () => {
     let running = false;
@@ -76,7 +66,7 @@ function jobStatus(api, j) {
     : failed ? `Last backup failed: ${j.error}` : `Last backup finished: ${j.done} app${j.done === 1 ? '' : 's'}`;
   return h('div.notice.update-result', { class: failed ? 'failed' : 'done' },
     h('span', { class: `status ${failed ? 'crit' : 'good'}` }, text),
-    h('span.faint', `· ${when(j.finishedAt).replace(/^.*\((.*)\)$/, '$1')}${j.kind === 'scheduled' ? ' · scheduled' : ''}`),
+    h('span.faint', `· ${shortAgo(j.finishedAt)}${j.kind === 'scheduled' ? ' · scheduled' : ''}`),
     h('span.spacer'), logBtn);
 }
 
@@ -107,15 +97,16 @@ function jobWatcher(api, onData) {
 
 // ---- Backups: archives of stack folders, on a schedule or now ---------------------------
 
-export function renderBackups(el, { api }) {
+export function renderBackups(el, { api, node, tools }) {
   const bk = {}; // the form, built once so polling doesn't wipe edits
   let data = null;
   const body = h('div.stack');
   const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
   const refreshBtn = h('button.btn', { onclick: () => w.load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
-  clear(el, h('div.stack', h('div.row', h('span.spacer'), filter, refreshBtn), body));
+  if (tools) { clear(tools, filter, refreshBtn); clear(el, body); }
+  else clear(el, h('div.stack', h('div.row', h('span.spacer'), filter, refreshBtn), body));
   const w = jobWatcher(api, (d, err) => {
-    if (err) { clear(body, h('div.notice.warn', err.message)); return; }
+    if (err) { clear(body, errorNotice(err)); return; }
     data = d;
     draw();
   });
@@ -140,8 +131,7 @@ export function renderBackups(el, { api }) {
         try { await api.post('/docker/backups/delete', { app: a.app, file: a.file }); toast('Backup deleted.'); } catch (e) { toast(e.message, true); }
         w.load();
       } }], 'Backup actions'))));
-    return h('div.card',
-      h('div.card-head', h('h2', `Backups (${(b.archives || []).length})`), h('span.faint.mono', b.dest)),
+    return card({ title: `Backups (${(b.archives || []).length})`, status: h('span.faint.mono', b.dest) },
       table(['App', 'File', 'Size', 'Taken', ''], rows, 'No backups yet.'));
   }
 
@@ -158,21 +148,7 @@ export function renderBackups(el, { api }) {
     const c = b.config;
     const selected = new Set(c.apps || []);
     const known = new Set(apps);
-    const freq = h('select', [['off', 'Off'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']].map(([v, l]) => h('option', { value: v }, l)));
-    const weekday = h('select', WEEKDAYS.map(([v, l]) => h('option', { value: v }, l)));
-    const day = h('select', Array.from({ length: 31 }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1))));
-    const time = h('input', { type: 'time', required: true });
-    freq.value = c.freq || 'off'; weekday.value = c.weekday || 'sun'; day.value = c.day || '1'; time.value = c.time || '03:00';
-    const wdField = h('label.field', 'Weekday', weekday);
-    const dayField = h('label.field', 'Day of month', day);
-    const timeField = h('label.field', 'Time (24-hour)', time);
-    const sync = () => {
-      wdField.classList.toggle('hidden', freq.value !== 'weekly');
-      dayField.classList.toggle('hidden', freq.value !== 'monthly');
-      timeField.classList.toggle('hidden', freq.value === 'off');
-    };
-    freq.addEventListener('change', sync);
-    sync();
+    const sched = scheduleFields({ freq: c.freq || 'off', weekday: c.weekday, day: c.day, time: c.time || '03:00' }, { withOff: true });
     const dest = h('input', { type: 'text', value: c.dest || '', placeholder: b.dest, spellcheck: false });
     const keep = h('input', { type: 'number', min: 1, max: 365, value: c.keep || 7 });
 
@@ -190,7 +166,7 @@ export function renderBackups(el, { api }) {
 
     const save = h('button.btn.primary', { onclick: async () => {
       const r = await busy(save, () => api.post('/docker/backups/config', { apps: picked(), dest: dest.value.trim(),
-        keep: Number(keep.value), freq: freq.value, weekday: weekday.value, day: day.value, time: time.value }), 'Backup settings saved.');
+        keep: Number(keep.value), ...sched.value() }), 'Backup settings saved.');
       if (r) { bk.built = null; w.load(); }
     } }, 'Save');
     bk.runBtn = h('button.btn', { disabled: jobRunning(b.job), title: 'Back up the ticked apps now (saved or not)', onclick: (e) => {
@@ -199,34 +175,33 @@ export function renderBackups(el, { api }) {
       run(list, true, e.currentTarget);
     } }, 'Back up now');
 
-    bk.status = h('div', jobStatus(api, b.job));
+    bk.status = h('div.job-slot', jobStatus(api, b.job));
     bk.list = h('div', backupArchives(b));
     bk.built = true;
     const on = c.freq && c.freq !== 'off';
+    const gotify = h('a', { href: `#/n/${encodeURIComponent(node.id)}/updates` }, 'Updates');
     clear(body,
       bk.status,
-      h('div.card',
-        h('div.card-head', h('h2', 'Backup settings'), on ? h('span.status.good', 'Scheduled') : h('span.status.idle', 'Manual only')),
-        h('p.muted', { style: { marginTop: 0 } },
-          'Each app is stopped with ', h('code', 'docker compose stop'), ', its whole folder (compose file, .env and bind-mounted data) is packed into a .tar.gz, and it is started again. Named volumes aren\'t included. A scheduled backup that fails sends a Gotify message when Gotify is set up under System → Features.'),
-        on ? h('dl.kv', { style: { marginBottom: '14px' } },
-          h('dt', 'Next run'), h('dd', when(b.nextRun)),
-          h('dt', 'Last scheduled run'), h('dd', when(c.lastRun))) : null,
-        h('h3', { style: { margin: '4px 0 8px' } }, 'Apps'),
-        names.length ? h('div.stack', { style: { gap: '6px', marginBottom: '8px' } }, boxes.map((x) => x.el), h('div', all))
-          : h('p.faint', 'No stacks in ~/docker yet.'),
-        h('h3', { style: { margin: '16px 0 8px' } }, 'Schedule and storage'),
-        h('div.form-grid',
-          h('label.field', 'How often', freq), wdField, dayField, timeField,
-          h('label.field', 'Keep last (per app)', keep)),
-        h('div.form-grid', { style: { marginTop: '12px' } },
-          h('label.field', { style: { gridColumn: '1 / -1' } }, 'Backup folder', dest)),
-        h('p.faint', { style: { fontSize: '12.5px' } }, 'Leave empty for ', h('span.mono', '~/backups/docker'), '. Any absolute path works, like a mounted NAS or USB disk, as long as it\'s outside ~/docker.'),
-        h('div.row', save, bk.runBtn)),
+      card({
+        title: 'Backup settings',
+        status: on ? h('span.status.good', 'Scheduled') : h('span.status.idle', 'Manual only'),
+        intro: 'Archives of the ticked apps\' folders, on a schedule or now.',
+        help: [h('p', 'Each app is stopped with ', h('code', 'docker compose stop'), ', its whole folder (compose file, .env and bind-mounted data) is packed into a .tar.gz, and it is started again. Named volumes aren\'t included.'),
+          h('p', 'A scheduled backup that fails sends a Gotify message when Gotify is set up under ', gotify, '.')],
+      },
+      on ? kv([['Next run', when(b.nextRun)], ['Last scheduled run', when(c.lastRun)]]) : null,
+      subhead('Apps'),
+      names.length ? h('div.stack.tight', boxes.map((x) => x.el), h('div', all))
+        : h('p.faint', 'No stacks in ~/docker yet.'),
+      subhead('Schedule and storage'),
+      h('div.form-grid', sched.fields, h('label.field', 'Keep last (per app)', keep)),
+      h('label.field.card-section', 'Backup folder', dest),
+      h('p.faint.hint', 'Leave empty for ', h('span.mono', '~/backups/docker'), '. Any absolute path works, like a mounted NAS or USB disk, as long as it\'s outside ~/docker.'),
+      h('div.row', save, bk.runBtn)),
       bk.list);
   }
 
-  clear(body, h('div.card.empty', 'Loading…'));
+  clear(body, loadingCard());
   w.load();
   return () => w.stop();
 }
@@ -234,30 +209,30 @@ export function renderBackups(el, { api }) {
 // ---- Export & import: every app's config and the server's own settings in one file ------
 
 const PARTS = [
-  ['dashboard', 'Dashboard settings', 'Port, compose presets, the backup schedule, paired nodes and API tokens.'],
+  ['dashboard', 'Dashboard settings', 'Port, the backup schedule, paired nodes and API tokens.'],
   ['shares', 'Network shares', 'NFS and SMB mounts, with their SMB passwords.'],
   ['updates', 'Updates & Gotify', 'The automatic update schedule, Gotify server and token, and which services are on.'],
   ['network', 'Network & host', 'Hostname, time zone, NTP, and each connection\'s IPv4 address and DNS.'],
 ];
 
 export function renderExport(el, { api, node }) {
-  const status = h('div');
+  const status = h('div.job-slot');
   const exportCard = h('div.card');
   const importCard = h('div.card');
   clear(el, h('div.stack', status, exportCard, importCard));
   let job = null;
   const w = jobWatcher(api, (d, err) => {
-    if (err) { clear(status, h('div.notice.warn', err.message)); return; }
+    if (err) { clear(status, errorNotice(err)); return; }
     job = d.backups.job;
     clear(status, job?.kind === 'import' || jobRunning(job) ? jobStatus(api, job) : null);
     if (job?.kind === 'import' && !jobRunning(job)) {
       if (job.waiting) {
-        status.append(h('div.notice.warn', { style: { marginTop: '8px' } }, 'A network change is waiting: keep it under ',
-          h('a', { href: `#/n/${encodeURIComponent(node.id)}/system/settings` }, 'System → Settings'), ' within 2 minutes, or it\'s undone.'));
+        status.append(h('div.notice.warn.card-section', 'A network change is waiting: keep it on the ',
+          h('a', { href: `#/system/network?node=${encodeURIComponent(node.id)}` }, 'Network'), ' within 2 minutes, or it\'s undone.'));
       }
       if (job.port) {
         const url = `${location.protocol}//${location.hostname}:${job.port}/`;
-        status.append(h('div.notice.warn', { style: { marginTop: '8px' } }, `The dashboard restarts on port ${job.port}: `, h('a', { href: url }, url)));
+        status.append(h('div.notice.warn.card-section', `The dashboard restarts on port ${job.port}: `, h('a', { href: url }, url)));
       }
     }
   });
@@ -267,10 +242,10 @@ export function renderExport(el, { api, node }) {
     const box = h('input', { type: 'checkbox', checked: true });
     return { id, box, el: h('label.check-row', box, h('span', h('strong', label), h('span.faint', ` · ${hint}`))) };
   });
-  const dataList = h('div.stack', { style: { gap: '6px' } }, h('p.faint', 'Loading…'));
+  const dataList = h('div.stack.tight', h('p.faint', 'Loading…'));
   const stop = h('input', { type: 'checkbox', checked: true });
   const stopRow = h('label.check-row.hidden', stop, h('span', 'Stop running apps while their data is copied, then start them again'));
-  const total = h('p.faint', { style: { margin: '8px 0 0' } });
+  const total = h('p.faint.card-section');
   let dataBoxes = [];
   const syncData = () => {
     const on = dataBoxes.filter((x) => x.box.checked);
@@ -281,7 +256,7 @@ export function renderExport(el, { api, node }) {
     dataBoxes = r.apps.map((a) => {
       const box = h('input', { type: 'checkbox', onchange: syncData });
       return { a, box, el: h('label.check-row', box, h('span', h('strong', a.name), h('span.faint', ` · ${bytes(a.size)}`),
-        a.running ? h('span.status.good', { style: { marginLeft: '8px' } }, 'running') : null)) };
+        a.running ? h('span.status.good.gap-left', 'running') : null)) };
     });
     clear(dataList, dataBoxes.length ? dataBoxes.map((x) => x.el) : h('p.faint', 'No app holds data beyond its config files.'));
     syncData();
@@ -295,19 +270,21 @@ export function renderExport(el, { api, node }) {
     h('a', { href: api.url(`/backup/export?${params}`), download: '' }).click();
     toast(dataBoxes.some((x) => x.box.checked) ? 'Export started. With app data it can take a while.' : 'Export started.');
   } }, icon('download', 15), 'Download');
-  clear(exportCard,
-    h('div.card-head', h('h2', 'Export')),
-    h('p.muted', { style: { marginTop: 0 } }, 'One .tar.gz with every app\'s compose file, .env and the other files at the top of its folder, plus the server settings ticked below. Import it here or on a new server to set it up the same way.'),
-    h('h3', { style: { margin: '4px 0 8px' } }, 'Include'),
-    h('div.stack', { style: { gap: '6px' } },
-      h('label.check-row', h('input', { type: 'checkbox', checked: true, disabled: true }),
-        h('span', h('strong', 'Apps'), h('span.faint', ' · every app in ~/docker: compose file, .env and the other small files at the top'))),
-      partBoxes.map((x) => x.el)),
-    h('h3', { style: { margin: '16px 0 8px' } }, 'App data'),
-    h('p.faint', { style: { marginTop: 0 } }, 'Tick apps to include their whole folder (databases, bind-mounted config). Named volumes aren\'t included.'),
-    dataList, total, stopRow,
-    h('div.notice.warn', { style: { margin: '14px 0' } }, 'The file holds secrets: the apps\' .env files, SMB passwords, the Gotify token and the paired nodes\' tokens. Keep it somewhere safe.'),
-    h('div.row', download));
+  exportCard.replaceWith(card({
+    title: 'Export',
+    intro: 'This server\'s apps and settings in one file, to restore here or set up a new server the same way.',
+    help: h('p', 'One .tar.gz with every app\'s compose file, .env and the other files at the top of its folder, plus the server settings ticked below.'),
+  },
+  subhead('Include'),
+  h('div.stack.tight',
+    h('label.check-row', h('input', { type: 'checkbox', checked: true, disabled: true }),
+      h('span', h('strong', 'Apps'), h('span.faint', ' · every app in ~/docker: compose file, .env and the other small files at the top'))),
+    partBoxes.map((x) => x.el)),
+  subhead('App data'),
+  h('p.faint.hint', 'Tick apps to include their whole folder (databases, bind-mounted config). Named volumes aren\'t included.'),
+  dataList, total, stopRow,
+  h('div.notice.warn.card-section', 'The file holds secrets: the apps\' .env files, SMB passwords, the Gotify token and the paired nodes\' tokens. Keep it somewhere safe.'),
+  h('div.row.card-section', download)));
 
   // ---- Import
   const fileInput = h('input', { type: 'file', accept: '.gz,.tgz,application/gzip' });
@@ -353,12 +330,12 @@ export function renderExport(el, { api, node }) {
       note.textContent = !a.exists ? '' : !replace.checked ? ' · already here, will be skipped'
         : a.running ? ' · running: stopped, then its files are replaced' : ' · already here: its files are replaced';
       note.className = a.exists && replace.checked ? 'status warn' : 'faint';
-      if (a.exists && replace.checked) note.style.marginLeft = '8px'; else note.style.marginLeft = '';
+      note.classList.toggle('gap-left', a.exists && replace.checked);
     });
     replace.addEventListener('change', syncApps);
     syncApps();
-    const netWarn = h('div.notice.warn.hidden', { style: { marginTop: '6px' } },
-      'The hostname, time zone and IPv4 settings are changed to the exported ones. An IPv4 change is undone after 2 minutes unless you keep it under System → Settings, so a wrong address can\'t lock you out.');
+    const netWarn = h('div.notice.warn.hidden.card-section',
+      'The hostname, time zone and IPv4 settings are changed to the exported ones. An IPv4 change is undone after 2 minutes unless you keep it on System → Network, so a wrong address can\'t lock you out.');
     const parts = PARTS.filter(([id]) => pv.parts.includes(id)).map(([id, label]) => {
       const box = h('input', { type: 'checkbox', checked: id !== 'network' });
       if (id === 'network') box.addEventListener('change', () => netWarn.classList.toggle('hidden', !box.checked));
@@ -385,24 +362,24 @@ export function renderExport(el, { api, node }) {
       }
     } }, 'Import');
     clear(preview,
-      h('div.notice', { style: { margin: '14px 0' } }, 'Export of ', h('strong', pv.host || 'unknown host'),
-        pv.taken ? `, taken ${when(pv.taken).replace(/^.*\((.*)\)$/, '$1')}` : '', '.'),
-      h('h3', { style: { margin: '4px 0 8px' } }, `Apps (${apps.length})`),
-      apps.length ? h('div.stack', { style: { gap: '6px' } }, apps.map((x) => x.el)) : h('p.faint', 'No apps in this file.'),
-      apps.length ? h('div.stack', { style: { gap: '6px', marginTop: '10px' } },
+      h('div.notice.card-section', 'Export of ', h('strong', pv.host || 'unknown host'),
+        pv.taken ? `, taken ${shortAgo(pv.taken)}` : '', '.'),
+      subhead(`Apps (${apps.length})`),
+      apps.length ? h('div.stack.tight', apps.map((x) => x.el)) : h('p.faint', 'No apps in this file.'),
+      apps.length ? h('div.stack.tight.card-section',
         h('label.check-row', replace, h('span', 'Replace apps that are already here', h('span.faint', ' · files in the export overwrite the ones there; other files are kept'))),
         h('label.check-row', start, h('span', 'Start apps after', h('span.faint', ' · docker compose up -d')))) : null,
-      parts.length ? [h('h3', { style: { margin: '16px 0 8px' } }, 'Server settings'),
-        h('div.stack', { style: { gap: '6px' } }, parts.map((x) => x.el)), netWarn] : null,
-      h('div.row', { style: { marginTop: '14px' } }, go,
+      parts.length ? [subhead('Server settings'), h('div.stack.tight', parts.map((x) => x.el)), netWarn] : null,
+      h('div.row.card-section', go,
         h('button.btn.ghost', { onclick: () => { clear(preview); fileInput.value = ''; } }, 'Cancel')));
   }
 
-  clear(importCard,
-    h('div.card-head', h('h2', 'Import')),
-    h('p.muted', { style: { marginTop: 0 } }, 'Upload an export to restore its apps into ~/docker and pick which server settings to apply. Nothing changes until you press Import.'),
-    h('div.row', { style: { flexWrap: 'wrap' } }, fileInput, upload, progress),
-    preview);
+  importCard.replaceWith(card({
+    title: 'Import',
+    intro: 'Upload an export, then pick which apps and server settings to restore. Nothing changes until you press Import.',
+  },
+  h('div.row', fileInput, upload, progress),
+  preview));
 
   w.load();
   return () => w.stop();
