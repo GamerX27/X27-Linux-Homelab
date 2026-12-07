@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,10 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/backup"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/cluster"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/migrate"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/nodes"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storage"
@@ -30,62 +27,13 @@ import (
 
 // ---- Every node's side ------------------------------------------------------------------
 
-// haGuard refuses to bring up an HA app on a node that doesn't hold the virtual IP: the
-// cluster starts it on the one that does.
-func haGuard(o docker.Owner, name string) error {
-	if !docker.IsHA(o, name) || vip.Holds() {
-		return nil
-	}
-	return errHAElsewhere
-}
-
-var errHAElsewhere = errors.New("HA app: it runs on the node that holds the virtual IP, and the dashboard starts it there (Settings → Cluster → High-availability apps)")
-
-// haActions bring a stack up.
-var haActions = []string{"start", "resume", "restart", "recreate", "apply", "update"}
-
-// clusterRoutes are a node's half of the cluster: its status, HA app files, the switchover
-// steps, and replicas in and out.
+// clusterRoutes are a node's half of the cluster: its status and the switchover steps.
 func (l *Local) clusterRoutes(mux *http.ServeMux) {
-	w := cluster.Start(l.docker, l.backups)
 	mux.HandleFunc("GET /cluster/local", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, http.StatusOK, w.Status())
-	})
-	mux.HandleFunc("GET /docker/stacks/{name}/config", func(rw http.ResponseWriter, r *http.Request) {
-		o, err := l.owner(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		cf, err := docker.ComposeConfig(o, r.PathValue("name"))
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		dir, _ := docker.StackDir(o, r.PathValue("name"))
-		writeJSON(rw, http.StatusOK, map[string]any{"config": cf, "dir": dir})
-	})
-	mux.HandleFunc("POST /docker/stacks/{name}/files", func(rw http.ResponseWriter, r *http.Request) {
-		o, err := l.owner(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		var f docker.HAFiles
-		if err := readJSON(r, &f); err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		out, err := docker.WriteHAFiles(o, r.PathValue("name"), f)
-		result(rw, r, "write the HA app files of "+r.PathValue("name"), out, err)
-	})
-	mux.HandleFunc("POST /docker/stacks/{name}/ha-remove", func(rw http.ResponseWriter, r *http.Request) {
-		o, err := l.owner(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		result(rw, r, "make "+r.PathValue("name")+" an ordinary app again", "", docker.RemoveHAFiles(o, r.PathValue("name")))
+		v, st := vip.Load(), cluster.Load()
+		host, _ := os.Hostname()
+		writeJSON(rw, http.StatusOK, cluster.LocalStatus{Host: host, Enabled: v.Enabled,
+			Holds: vip.Holds(), Releasing: vip.Releasing(), Rev: st.Rev})
 	})
 	mux.HandleFunc("POST /cluster/release", func(rw http.ResponseWriter, r *http.Request) {
 		var body struct{ On bool }
@@ -96,160 +44,12 @@ func (l *Local) clusterRoutes(mux *http.ServeMux) {
 		}
 		result(rw, r, what, "", vip.Release(body.On))
 	})
-	mux.HandleFunc("POST /cluster/handoff", func(rw http.ResponseWriter, r *http.Request) {
-		var body struct{ To string }
-		readJSON(r, &body)
-		notes, err := w.HandOff(body.To)
-		act(r, "stop the HA apps to hand the virtual IP over", err)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		writeJSON(rw, http.StatusOK, map[string]any{"notes": notes})
-	})
-	mux.HandleFunc("POST /cluster/handoff/done", func(rw http.ResponseWriter, r *http.Request) {
-		w.HandOffDone()
-		writeJSON(rw, http.StatusOK, map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("POST /cluster/apps/{name}/push", func(rw http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Only     []string
-			Handover bool
-		}
-		readJSON(r, &body)
-		pushes, err := w.PushNow(r.PathValue("name"), body.Only, body.Handover)
-		if err != nil {
-			act(r, "copy HA app "+r.PathValue("name")+" to the other members", err)
-			writeErr(rw, http.StatusConflict, err)
-			return
-		}
-		var failed []string
-		for _, p := range pushes {
-			if !p.OK {
-				failed = append(failed, p.Name+": "+p.Error)
-			}
-		}
-		var err2 error
-		if len(failed) > 0 {
-			err2 = errors.New(strings.Join(failed, "; "))
-		}
-		act(r, "copy HA app "+r.PathValue("name")+" to the other members", err2)
-		writeJSON(rw, http.StatusOK, map[string]any{"pushes": pushes})
-	})
-	// Replicas: only of HA apps, for their owner.
-	haApp := func(r *http.Request) (docker.Owner, cluster.HAApp, error) {
-		a, ok := cluster.Load().App(r.URL.Query().Get("stack"))
-		if !ok {
-			return docker.Owner{}, a, errors.New("no such HA app")
-		}
-		if !a.Copies() {
-			return docker.Owner{}, a, errors.New("that HA app's data isn't copied between members")
-		}
-		if !l.Dev && userOf(r) != a.Owner {
-			return docker.Owner{}, a, errors.New("the app belongs to " + a.Owner)
-		}
-		o, err := l.owner(r)
-		return o, a, err
-	}
-	mux.HandleFunc("GET /cluster/snapshot/out", func(rw http.ResponseWriter, r *http.Request) {
-		o, a, err := haApp(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		rw.Header().Set("Content-Type", "application/gzip")
-		sw := &sentWriter{w: rw}
-		err = l.backups.SnapshotOut(r.Context(), sw, o, a.Name)
-		if err != nil {
-			log.Printf("cluster: copy of %s out: %v", a.Name, err)
-			if !sw.sent {
-				rw.Header().Del("Content-Type")
-				writeErr(rw, http.StatusConflict, err)
-			}
-		}
-	})
-	// Synced apps: which files this node lacks, then those files.
-	mux.HandleFunc("POST /cluster/sync/need", func(rw http.ResponseWriter, r *http.Request) {
-		o, a, err := haApp(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		var idx backup.SyncIndex
-		if err := readJSONLimit(r, &idx, 256<<20); err != nil || idx.Stack != a.Name {
-			writeErr(rw, http.StatusBadRequest, errors.New("bad file list"))
-			return
-		}
-		need, err := l.backups.SyncNeed(o, idx)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		writeJSON(rw, http.StatusOK, map[string]any{"need": need})
-	})
-	mux.HandleFunc("POST /cluster/sync/in", func(rw http.ResponseWriter, r *http.Request) {
-		o, a, err := haApp(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		cr := &countingReader{r: r.Body}
-		man, err := l.backups.SyncIn(o, cr, config.StateDir)
-		if err == nil && man.Stack != a.Name {
-			err = errors.New("the changes are of another app")
-		}
-		if err != nil {
-			code := http.StatusBadRequest
-			if errors.Is(err, backup.ErrAppRunning) {
-				code = http.StatusConflict
-			}
-			log.Printf("cluster: changes of %s in: %v", a.Name, err)
-			writeErr(rw, code, err)
-			return
-		}
-		w.Received(a.Name, man, cr.n)
-		writeJSON(rw, http.StatusOK, man)
-	})
-	mux.HandleFunc("POST /cluster/snapshot/in", func(rw http.ResponseWriter, r *http.Request) {
-		o, a, err := haApp(r)
-		if err != nil {
-			writeErr(rw, http.StatusBadRequest, err)
-			return
-		}
-		cr := &countingReader{r: r.Body}
-		man, err := l.backups.SnapshotIn(o, cr)
-		if err == nil && man.Stack != a.Name {
-			err = errors.New("the copy is of another app")
-		}
-		if err != nil {
-			code := http.StatusBadRequest
-			if errors.Is(err, backup.ErrAppRunning) || errors.Is(err, backup.ErrRunning) {
-				code = http.StatusConflict
-			}
-			log.Printf("cluster: copy of %s in: %v", a.Name, err)
-			writeErr(rw, code, err)
-			return
-		}
-		w.Received(a.Name, man, cr.n)
-		writeJSON(rw, http.StatusOK, man)
-	})
-}
-
-type countingReader struct {
-	r interface{ Read([]byte) (int, error) }
-	n int64
-}
-
-func (c *countingReader) Read(b []byte) (int, error) {
-	n, err := c.r.Read(b)
-	c.n += int64(n)
-	return n, err
 }
 
 // clusterPeer serves the main node's cluster API to the other members, who present the
-// cluster secret: their status checks and replicas, nothing else.
+// cluster secret: their status checks, nothing else.
 func clusterPeer(localAPI http.Handler) http.Handler {
-	allowed := []string{"/cluster/local", "/cluster/snapshot/out", "/cluster/snapshot/in", "/cluster/sync/need", "/cluster/sync/in"}
+	allowed := []string{"/cluster/local"}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		sec := cluster.Load().Secret
@@ -258,8 +58,7 @@ func clusterPeer(localAPI http.Handler) http.Handler {
 			return
 		}
 		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		push := strings.HasPrefix(p, "/cluster/apps/") && strings.HasSuffix(p, "/push")
-		if !slices.Contains(allowed, p) && !push {
+		if !slices.Contains(allowed, p) {
 			writeErr(w, http.StatusNotFound, errors.New("not found"))
 			return
 		}
@@ -292,7 +91,6 @@ type clusterMain struct {
 	sync     *vipSync
 	readOnly bool // a member standing in: it shows the cluster, the main node changes it
 	switchMu sync.Mutex
-	appMu    sync.Mutex
 }
 
 // Kick runs what follows a change of nodes: shares on a new node, fresh copies to members.
@@ -337,7 +135,7 @@ type memberView struct {
 	Sync     *memberSync          `json:"sync,omitempty"`
 }
 
-// members asks every member for its virtual IP and HA app status.
+// members asks every member for its virtual IP status.
 func (c *clusterMain) members(st cluster.State) ([]memberView, string) {
 	self := ""
 	if c.readOnly {
@@ -445,7 +243,6 @@ func clusterMainRoutes(api *http.ServeMux, local *Local, localAPI http.Handler, 
 		c.sync = newVIPSync(store)
 		c.shares = cluster.NewShares(c.nodes)
 		go c.shares.Loop()
-		go c.appLoop()
 	}
 	refuse := func(w http.ResponseWriter) bool {
 		if c.readOnly {
@@ -544,11 +341,6 @@ func clusterMainRoutes(api *http.ServeMux, local *Local, localAPI http.Handler, 
 		}
 		name := r.PathValue("name")
 		_, err := cluster.Update(func(s *cluster.State) error {
-			for _, a := range s.Apps {
-				if slices.Contains(a.Shares, name) {
-					return fmt.Errorf("the HA app %s keeps its data on %s; make it an ordinary app first", a.Name, name)
-				}
-			}
 			i := slices.IndexFunc(s.Shares, func(sh cluster.Share) bool { return sh.Name == name })
 			if i < 0 {
 				return errors.New("no such cluster share")
@@ -563,123 +355,6 @@ func clusterMainRoutes(api *http.ServeMux, local *Local, localAPI http.Handler, 
 		result(w, r, "remove cluster share "+name, "", err)
 	})
 
-	type appBody struct {
-		Name     string `json:"name"`
-		Node     string `json:"node"`
-		Data     string `json:"data"`
-		Interval int    `json:"interval"`
-		VIPOnly  bool   `json:"vipOnly"`
-	}
-	api.HandleFunc("POST /api/cluster/apps/check", func(w http.ResponseWriter, r *http.Request) {
-		var body appBody
-		if err := readJSON(r, &body); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-		chk, err := c.checkApp(r, body.Name, body.Node)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, chk)
-	})
-	api.HandleFunc("POST /api/cluster/apps", func(w http.ResponseWriter, r *http.Request) {
-		if refuse(w) {
-			return
-		}
-		var body appBody
-		if err := readJSON(r, &body); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-		out, err := c.makeHA(r, cluster.HAApp{Name: body.Name, Data: body.Data, Interval: body.Interval, VIPOnly: body.VIPOnly}, body.Node, true)
-		result(w, r, fmt.Sprintf("make %s a high-availability app (%s)", body.Name, body.Data), out, err)
-	})
-	api.HandleFunc("POST /api/cluster/apps/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if refuse(w) {
-			return
-		}
-		var body appBody
-		if err := readJSON(r, &body); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-		name := r.PathValue("name")
-		old, ok := cluster.Load().App(name)
-		if !ok {
-			writeErr(w, http.StatusNotFound, errors.New("no such HA app"))
-			return
-		}
-		old.Data, old.Interval, old.VIPOnly = body.Data, body.Interval, body.VIPOnly
-		out, err := c.makeHA(r, old, "", false)
-		result(w, r, "change HA app "+name, out, err)
-	})
-	api.HandleFunc("POST /api/cluster/apps/{name}/sync", func(w http.ResponseWriter, r *http.Request) {
-		if refuse(w) {
-			return
-		}
-		name := r.PathValue("name")
-		a, ok := cluster.Load().App(name)
-		if !ok {
-			writeErr(w, http.StatusNotFound, errors.New("no such HA app"))
-			return
-		}
-		out, err := c.syncApp(a)
-		result(w, r, "copy the compose files of HA app "+name+" to every member", out, err)
-	})
-	api.HandleFunc("POST /api/cluster/apps/{name}/replicate", func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("name")
-		a, ok := cluster.Load().App(name)
-		if !ok {
-			writeErr(w, http.StatusNotFound, errors.New("no such HA app"))
-			return
-		}
-		_, holder := c.members(cluster.Load())
-		if holder == "" {
-			writeErr(w, http.StatusConflict, errors.New("no member holds the virtual IP"))
-			return
-		}
-		var out struct{ Pushes []cluster.Push }
-		err := c.nodes.JSON(a.Owner, cluster.Self(c.self(), holder), "POST", "/cluster/apps/"+url.PathEscape(name)+"/push", map[string]any{}, &out, 2*time.Hour)
-		if err == nil {
-			var failed []string
-			for _, p := range out.Pushes {
-				if !p.OK {
-					failed = append(failed, p.Name+": "+p.Error)
-				}
-			}
-			err = errList(failed)
-		}
-		result(w, r, "copy HA app "+name+" to the other members now", "", err)
-	})
-	api.HandleFunc("DELETE /api/cluster/apps/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if refuse(w) {
-			return
-		}
-		name := r.PathValue("name")
-		var app cluster.HAApp
-		_, err := cluster.Update(func(s *cluster.State) error {
-			i := slices.IndexFunc(s.Apps, func(a cluster.HAApp) bool { return a.Name == name })
-			if i < 0 {
-				return errors.New("no such HA app")
-			}
-			app = s.Apps[i]
-			s.Apps = slices.Delete(s.Apps, i, i+1)
-			return nil
-		})
-		if err != nil {
-			result(w, r, "make "+name+" an ordinary app again", "", err)
-			return
-		}
-		c.sync.push()
-		var errs []string
-		for _, id := range cluster.Load().MemberIDs() {
-			if err := c.nodes.JSON(app.Owner, id, "POST", "/docker/stacks/"+url.PathEscape(name)+"/ha-remove", map[string]any{}, nil, 30*time.Second); err != nil {
-				errs = append(errs, c.name(id)+": "+err.Error())
-			}
-		}
-		result(w, r, "make "+name+" an ordinary app again", "It keeps running where it is. The copies on the other members stay, stopped.", errList(errs))
-	})
 	api.HandleFunc("POST /api/cluster/switchover", func(w http.ResponseWriter, r *http.Request) {
 		if refuse(w) {
 			return
@@ -693,13 +368,6 @@ func clusterMainRoutes(api *http.ServeMux, local *Local, localAPI http.Handler, 
 		result(w, r, "move the virtual IP to "+c.name(body.To), out, err)
 	})
 	return c
-}
-
-func (c *clusterMain) self() string {
-	if c.readOnly {
-		return vip.Load().Self
-	}
-	return ""
 }
 
 // setVIP works out each member's half and applies it: the other members first, then this
@@ -883,186 +551,9 @@ func (c *clusterMain) saveShare(r *http.Request, m storage.Mount, targets []stri
 	return err
 }
 
-// appCheck is what making an app highly available would take.
-type appCheck struct {
-	Holder     string            `json:"holder"`
-	HolderName string            `json:"holderName"`
-	Members    []string          `json:"members"`
-	Check      cluster.DataCheck `json:"check"`
-	Ports      []string          `json:"ports"`
-	config     docker.ComposeFile
-}
-
-func (c *clusterMain) checkApp(r *http.Request, name, node string) (appCheck, error) {
-	st := cluster.Load()
-	var ch appCheck
-	if !st.VIP.Enabled {
-		return ch, errors.New("set up the virtual IP first (Settings → Cluster → Virtual IP)")
-	}
-	_, holder := c.members(st)
-	if holder == "" {
-		return ch, errors.New("no member holds the virtual IP right now")
-	}
-	if node != "" && node != holder {
-		return ch, fmt.Errorf("%s holds the virtual IP; HA apps start from the stack there. Move it there first, or move the virtual IP", c.name(holder))
-	}
-	ch.Holder, ch.HolderName = holder, c.name(holder)
-	for _, id := range st.MemberIDs() {
-		ch.Members = append(ch.Members, c.name(id))
-	}
-	user := userOf(r)
-	if a, ok := st.App(name); ok {
-		user = a.Owner
-	}
-	var cfg struct {
-		Config docker.ComposeFile
-		Dir    string
-	}
-	if err := c.nodes.JSON(user, cluster.Self(c.self(), holder), "GET", "/docker/stacks/"+url.PathEscape(name)+"/config", nil, &cfg, time.Minute); err != nil {
-		return ch, fmt.Errorf("%s: %w", ch.HolderName, err)
-	}
-	ch.config = cfg.Config
-	ch.Check = cluster.CheckData(cfg.Config, st.Shares, st.MemberIDs(), storage.MountRoot(), cfg.Dir)
-	ch.Ports = []string{}
-	for _, svc := range cfg.Config.Services {
-		for _, p := range svc.Ports {
-			if p.Published != "" && wildcardIP(p.HostIP) {
-				ch.Ports = append(ch.Ports, p.Published+"/"+cmpOr(p.Protocol, "tcp"))
-			}
-		}
-	}
-	slices.Sort(ch.Ports)
-	return ch, nil
-}
-
-func wildcardIP(ip string) bool { return ip == "" || ip == "0.0.0.0" || ip == "::" }
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
-// makeHA makes a stack (or changes) an HA app: checks where its data is, keeps the
-// settings, sends the members their copy, and recreates it on the holder with the override.
-func (c *clusterMain) makeHA(r *http.Request, a cluster.HAApp, node string, create bool) (string, error) {
-	c.appMu.Lock()
-	defer c.appMu.Unlock()
-	if err := cluster.ValidateApp(&a); err != nil {
-		return "", err
-	}
-	if _, exists := cluster.Load().App(a.Name); exists == create {
-		if create {
-			return "", fmt.Errorf("%s is a high-availability app already", a.Name)
-		}
-		return "", errors.New("no such HA app")
-	}
-	ch, err := c.checkApp(r, a.Name, node)
-	if err != nil {
-		return "", err
-	}
-	if a.Data == cluster.DataShared && len(ch.Check.Problems) > 0 {
-		return "", errors.New("its data isn't all on cluster shares on every member:\n" + strings.Join(ch.Check.Problems, "\n"))
-	}
-	a.Shares = ch.Check.Shares
-	if create {
-		a.Owner, a.Created = userOf(r), time.Now().Unix()
-	}
-	st, err := cluster.Update(func(s *cluster.State) error {
-		i := slices.IndexFunc(s.Apps, func(x cluster.HAApp) bool { return x.Name == a.Name })
-		if i < 0 {
-			s.Apps = append(s.Apps, a)
-		} else {
-			s.Apps[i] = a
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	// The members learn about it before its files arrive, so none of them starts it.
-	c.sync.push()
-	out, err := c.writeFiles(st, a, ch.Holder, ch.config)
-	if err != nil {
-		return out, err
-	}
-	// The holder runs it with the override from now on.
-	holder := cluster.Self(c.self(), ch.Holder)
-	var stacks struct{ Stacks []docker.Stack }
-	if err := c.nodes.JSON(a.Owner, holder, "GET", "/docker/stacks", nil, &stacks, 30*time.Second); err == nil {
-		for _, s := range stacks.Stacks {
-			if s.Name == a.Name && s.Running > 0 {
-				if err := c.nodes.JSON(a.Owner, holder, "POST", "/docker/stacks/"+url.PathEscape(a.Name)+"/apply", map[string]any{}, nil, 15*time.Minute); err != nil {
-					return out, fmt.Errorf("recreating it on %s: %w", ch.HolderName, err)
-				}
-			}
-		}
-	}
-	if a.Copies() {
-		go func() {
-			if err := c.nodes.JSON(a.Owner, holder, "POST", "/cluster/apps/"+url.PathEscape(a.Name)+"/push", map[string]any{}, nil, 2*time.Hour); err != nil {
-				log.Printf("cluster: first copy of %s: %v", a.Name, err)
-			}
-		}()
-		out = strings.TrimSpace(out + "\nThe first copy to the other members has started.")
-	}
-	return out, nil
-}
-
-// writeFiles sends an HA app's compose files, override and marker to every member.
-func (c *clusterMain) writeFiles(st cluster.State, a cluster.HAApp, holder string, cf docker.ComposeFile) (string, error) {
-	var files docker.StackFiles
-	if err := c.nodes.JSON(a.Owner, cluster.Self(c.self(), holder), "GET", "/docker/stacks/"+url.PathEscape(a.Name), nil, &files, 30*time.Second); err != nil {
-		return "", fmt.Errorf("reading it on %s: %w", c.name(holder), err)
-	}
-	hf := docker.HAFiles{Compose: files.Compose, Env: files.Env, Override: cluster.Override(cf, st.VIP.Address, a.VIPOnly),
-		Marker: docker.HAMarker{VIP: st.VIP.Address, Data: a.Data, VIPOnly: a.VIPOnly}}
-	var errs []string
-	for _, id := range st.MemberIDs() {
-		if err := c.nodes.JSON(a.Owner, cluster.Self(c.self(), id), "POST", "/docker/stacks/"+url.PathEscape(a.Name)+"/files", hf, nil, time.Minute); err != nil {
-			errs = append(errs, c.name(id)+": "+err.Error())
-		}
-	}
-	if len(errs) > 0 {
-		return "", errors.New("copying its files: " + strings.Join(errs, "; "))
-	}
-	return fmt.Sprintf("Its files are on %d member(s).", len(st.MemberIDs())), nil
-}
-
-// syncApp copies an HA app's compose files from the holder to the other members again
-// (after it was edited there), with a fresh override.
-func (c *clusterMain) syncApp(a cluster.HAApp) (string, error) {
-	st := cluster.Load()
-	_, holder := c.members(st)
-	if holder == "" {
-		return "", errors.New("no member holds the virtual IP")
-	}
-	var cfg struct{ Config docker.ComposeFile }
-	if err := c.nodes.JSON(a.Owner, cluster.Self(c.self(), holder), "GET", "/docker/stacks/"+url.PathEscape(a.Name)+"/config", nil, &cfg, time.Minute); err != nil {
-		return "", fmt.Errorf("%s: %w", c.name(holder), err)
-	}
-	return c.writeFiles(st, a, holder, cfg.Config)
-}
-
-// appLoop keeps the members' copies of HA apps' compose files in step with the holder's.
-func (c *clusterMain) appLoop() {
-	for {
-		time.Sleep(5 * time.Minute)
-		for _, a := range cluster.Load().Apps {
-			c.appMu.Lock()
-			if _, err := c.syncApp(a); err != nil {
-				log.Printf("cluster: keeping %s's files in step: %v", a.Name, err)
-			}
-			c.appMu.Unlock()
-		}
-	}
-}
-
-// switchover moves the virtual IP to one member on purpose: the holder stops the HA apps
-// and sends the final copies, every other member gives the address up so only the target
-// can take it, and then they all compete for it again (with no automatic failback, it
-// stays on the target).
+// switchover moves the virtual IP to one member on purpose: every member but the target
+// gives the address up so only it can take it, and then they all compete for it again
+// (with no automatic failback, it stays on the target).
 func (c *clusterMain) switchover(to string) (string, error) {
 	if !c.switchMu.TryLock() {
 		return "", errors.New("a switchover is running already")
@@ -1081,14 +572,6 @@ func (c *clusterMain) switchover(to string) (string, error) {
 	if holder == to {
 		return c.name(to) + " holds it already.", nil
 	}
-	var notes []string
-	if holder != "" {
-		var out struct{ Notes []string }
-		if err := c.nodes.JSON("", holder, "POST", "/cluster/handoff", map[string]string{"to": to}, &out, 2*time.Hour); err != nil {
-			return "", fmt.Errorf("stopping the HA apps on %s: %w", c.name(holder), err)
-		}
-		notes = out.Notes
-	}
 	release := func(on bool) {
 		for _, m := range members {
 			if m.NodeID == to && on {
@@ -1098,9 +581,6 @@ func (c *clusterMain) switchover(to string) (string, error) {
 				log.Printf("cluster: release %v on %s: %v", on, m.Name, err)
 			}
 		}
-		if holder != "" && !on {
-			c.nodes.JSON("", holder, "POST", "/cluster/handoff/done", map[string]any{}, nil, 15*time.Second)
-		}
 	}
 	release(true)
 	defer release(false)
@@ -1108,15 +588,11 @@ func (c *clusterMain) switchover(to string) (string, error) {
 	for time.Now().Before(deadline) {
 		var vs vip.Status
 		if err := c.nodes.JSON("", to, "GET", "/settings/vip", nil, &vs, 5*time.Second); err == nil && vs.Holds {
-			out := c.name(to) + " holds the virtual IP now."
-			if len(notes) > 0 {
-				out += "\n" + strings.Join(notes, "\n")
-			}
-			return out, nil
+			return c.name(to) + " holds the virtual IP now.", nil
 		}
 		time.Sleep(2 * time.Second)
 	}
-	return strings.Join(notes, "\n"), fmt.Errorf("%s didn't take the virtual IP within a minute; it stays where it was", c.name(to))
+	return "", fmt.Errorf("%s didn't take the virtual IP within a minute; it stays where it was", c.name(to))
 }
 
 // exportClusterShares is the cluster shares, with their passwords, for an export.

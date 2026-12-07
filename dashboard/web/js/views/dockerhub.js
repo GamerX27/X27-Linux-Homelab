@@ -15,7 +15,7 @@ const DOCKER_SECTIONS = [['apps', 'Stacks', null], ['backups', 'Backups', render
   ['engine', 'Engine', renderDockerSettings]];
 
 // The Docker page: every stack and container on every node, one section per node, each section
-// the node's own view (stacks, containers, updates, moves and HA), all sharing one filter. A
+// the node's own view (stacks, containers, updates and moves), all sharing one filter. A
 // compose file is written or edited from here too, so nobody has to visit a node first.
 // The address keeps the filter: #/docker?q=<text>&updates=1&node=<id>. The other sections
 // (#/docker/backups and so on) are one node at a time, like the Files and System hubs.
@@ -106,7 +106,6 @@ export function renderDockerHub(el, { nodes, refreshNodes, menuButton, query, se
         view: {
           filter,
           onlyUpdates: () => onlyUpdates,
-          hideStandby: true, // each HA app shows once, on the member that runs it
           onCount: (visible) => {
             sec.classList.toggle('hidden', visible === 0 && !!(filter.value.trim() || onlyUpdates));
             showEmpty();

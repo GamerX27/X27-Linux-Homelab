@@ -1,15 +1,13 @@
 // Package cluster holds the settings for the whole fleet rather than one node: the virtual
-// IP and its member nodes, shares mounted on several nodes, and high-availability apps
-// that run on whichever member holds the virtual IP. The main node owns the settings
-// (cluster.json in its state folder); every member of the virtual IP gets a copy, without
-// passwords, with the state the main node already sends it (see internal/vip).
+// IP and its member nodes, and shares mounted on several nodes. The main node owns the
+// settings (cluster.json in its state folder); every member of the virtual IP gets a copy,
+// without passwords, with the state the main node already sends it (see internal/vip).
 package cluster
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,25 +16,11 @@ import (
 	"time"
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storage"
 )
 
 // LocalID is the main node in member and share lists.
 const LocalID = "local"
-
-// Data modes of an HA app.
-const (
-	DataShared     = "shared"     // all its data is on cluster shares: failover is instant
-	DataReplicated = "replicated" // its folder and volumes are copied to the other members on a timer
-	DataSynced     = "synced"     // like replicated, but only what changed, every few seconds
-)
-
-// Copies reports whether an app's data is copied between the members (not on a share).
-func (a HAApp) Copies() bool { return a.Data == DataReplicated || a.Data == DataSynced }
-
-// DefaultSyncInterval is how often a synced app sends its changes unless set.
-const DefaultSyncInterval = 30
 
 // Member is one node of the virtual IP. The first member has the highest priority.
 type Member struct {
@@ -64,31 +48,26 @@ type Share struct {
 	PassGen  int      `json:"passGen,omitempty"`  // bumped when the password changes, so nodes get the new one
 }
 
-// HAApp is a stack that runs on whichever member holds the virtual IP.
-type HAApp struct {
-	Name     string   `json:"name"`
-	Owner    string   `json:"owner"`              // whose ~/docker holds it, on every member
-	Data     string   `json:"data"`               // shared or replicated
-	Interval int      `json:"interval,omitempty"` // replicated: seconds between copies
-	VIPOnly  bool     `json:"vipOnly"`            // published ports only on the virtual IP
-	Shares   []string `json:"shares,omitempty"`   // cluster shares it uses; a shared app's lock is on the first
-	Created  int64    `json:"created"`
-}
-
 // State is everything in cluster.json.
 type State struct {
 	VIP    VIPConfig `json:"vip"`
 	Shares []Share   `json:"shares"`
-	Apps   []HAApp   `json:"apps"`
-	// Secret lets the members reach the main node's cluster API (for replicas and takeover
-	// checks); it goes to the members with the rest.
+	// Secret lets the members reach the main node's cluster API (their status checks);
+	// it goes to the members with the rest.
 	Secret    string `json:"secret,omitempty"`
 	Rev       int64  `json:"rev"`
 	UpdatedAt int64  `json:"updatedAt"`
 }
 
-// DefaultInterval is how often a replicated app is copied unless set.
-const DefaultInterval = 15 * 60
+// LocalStatus is this node's side of the cluster, for GET /cluster/local: the main node and
+// the members use it as a liveness check.
+type LocalStatus struct {
+	Host      string `json:"host"`
+	Enabled   bool   `json:"enabled"` // a member of the virtual IP
+	Holds     bool   `json:"holds"`
+	Releasing bool   `json:"releasing"`
+	Rev       int64  `json:"rev"` // the cluster settings this node has
+}
 
 var (
 	mu     sync.Mutex
@@ -100,9 +79,6 @@ func path() string { return filepath.Join(config.StateDir, "cluster.json") }
 func normalize(s *State) {
 	if s.Shares == nil {
 		s.Shares = []Share{}
-	}
-	if s.Apps == nil {
-		s.Apps = []HAApp{}
 	}
 	if s.VIP.Members == nil {
 		s.VIP.Members = []Member{}
@@ -231,15 +207,6 @@ func (v VIPConfig) MemberIDs() []string {
 
 func (s State) IsMember(id string) bool { return slices.Contains(s.MemberIDs(), id) }
 
-func (s State) App(name string) (HAApp, bool) {
-	for _, a := range s.Apps {
-		if a.Name == name {
-			return a, true
-		}
-	}
-	return HAApp{}, false
-}
-
 func (s State) Share(name string) (Share, bool) {
 	for _, sh := range s.Shares {
 		if sh.Name == name {
@@ -283,34 +250,6 @@ func Priorities(members []Member) []Member {
 		out[i].Priority = max(150-10*i, 1)
 	}
 	return out
-}
-
-// ValidateApp checks an HA app's settings before it's kept.
-func ValidateApp(a *HAApp) error {
-	if !docker.ValidStackName(a.Name) {
-		return errors.New("pick a stack")
-	}
-	switch a.Data {
-	case DataShared:
-		a.Interval = 0
-	case DataReplicated:
-		if a.Interval == 0 {
-			a.Interval = DefaultInterval
-		}
-		if a.Interval < 60 || a.Interval > 7*24*3600 {
-			return errors.New("copy a replicated app every 1 minute to 7 days")
-		}
-	case DataSynced:
-		if a.Interval == 0 {
-			a.Interval = DefaultSyncInterval
-		}
-		if a.Interval < 10 || a.Interval > 3600 {
-			return errors.New("sync an app every 10 seconds to 1 hour")
-		}
-	default:
-		return errors.New("choose where its data is: shared, replicated or synced")
-	}
-	return nil
 }
 
 // Self maps a node id from the main node's list to how this node calls it: on the main

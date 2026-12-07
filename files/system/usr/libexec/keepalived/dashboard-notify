@@ -2,7 +2,7 @@
 # Run by keepalived on every member of the virtual IP when it takes the address, gives it up
 # or fails: dashboard-notify <role> <master|backup|fault>. A member that isn't the main node
 # (role standby) restarts its dashboard to stand in for the main node there, or to stop
-# doing so. The dashboard starts and stops HA apps on its own; it watches the address.
+# doing so.
 #
 # The restart makes the dashboard stop answering for a while — longer than keepalived's
 # health check tolerates — and the check would give the address up over it, moving it again

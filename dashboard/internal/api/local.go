@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os/user"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,7 +24,6 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/auth"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/backup"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/channel"
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/cluster"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/features"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/files"
@@ -33,7 +31,6 @@ import (
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/run"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/system"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/terminal"
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/vip"
 )
 
 type ctxKey struct{}
@@ -515,23 +512,6 @@ func (l *Local) Handler() http.Handler {
 		}
 		cs, err := l.docker.Containers()
 		stacks := docker.ListStacks(o, cs)
-		// An HA app's copies live on every member, so the folder alone doesn't say what the
-		// app is doing. The watcher knows; ask it, cheaply.
-		holds := vip.Holds()
-		var runtime map[string]cluster.AppRuntime
-		if watcher := cluster.Current(); watcher != nil {
-			runtime = watcher.States()
-		}
-		for i := range stacks {
-			if stacks[i].HA == nil {
-				continue
-			}
-			stacks[i].HA.Here = holds
-			if rt, found := runtime[stacks[i].Name]; found {
-				stacks[i].HAState, stacks[i].HADetail = rt.State, rt.Detail
-				stacks[i].HALock, stacks[i].HAReplicaAt = rt.Lock, rt.ReplicaAt
-			}
-		}
 		ok(w, map[string]any{"root": o.Root(), "stacks": stacks, "jobs": l.stackJobs.List()}, err)
 	})
 	// The running or last background action on a stack, with its output.
@@ -569,12 +549,6 @@ func (l *Local) Handler() http.Handler {
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
-		}
-		if body.Start && !create {
-			if err := haGuard(o, name); err != nil {
-				writeErr(w, http.StatusConflict, err)
-				return
-			}
 		}
 		out, err := docker.SaveStack(o, name, body.Compose, body.Env, create)
 		verb := "save"
@@ -622,13 +596,6 @@ func (l *Local) Handler() http.Handler {
 		name, a := r.PathValue("name"), r.PathValue("action")
 		var body struct{ DeleteFolder, Background bool }
 		readJSON(r, &body) // an empty body: keep the folder, wait for the action
-		if slices.Contains(haActions, a) {
-			if err := haGuard(o, name); err != nil {
-				act(r, "stack "+a+" "+name, err)
-				writeErr(w, http.StatusConflict, err)
-				return
-			}
-		}
 		if body.Background && a != "update" {
 			job, err := l.stackJobs.Start(o, name, a, body.DeleteFolder)
 			what := "stack " + a + " " + name

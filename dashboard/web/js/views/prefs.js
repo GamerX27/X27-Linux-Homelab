@@ -7,7 +7,7 @@ import { renderActivity } from './changes.js';
 // #/settings/<cluster|integrations|changes|account>. Each part is the existing page; its own
 // title shows as the section's heading.
 const SECTIONS = [
-  ['cluster', 'Cluster', 'Virtual IP, highly available apps and shared storage'],
+  ['cluster', 'Cluster', 'Virtual IP and shared storage'],
   ['integrations', 'Integrations', 'AI clients and API tokens'],
   ['changes', 'Activity', 'Who changed what, on every node'],
   ['account', 'Account', 'Profile picture, theme and logging out'],

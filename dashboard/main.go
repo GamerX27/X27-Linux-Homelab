@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -341,12 +340,6 @@ func serve(args []string) {
 	} else if v := vip.Load(); cfg.Mode == config.ModeMain && v.Enabled && v.Role == vip.RoleMain {
 		if c, _, err = tlsutil.EnsureIPs(filepath.Join(config.StateDir, "tls"), []string{v.Address}); err != nil {
 			log.Fatalf("certificate: %v", err)
-		}
-	}
-	if *dev {
-		// The dev server finds stacks in its own user's ~/docker, whoever logs in.
-		if u, err := user.Current(); err == nil {
-			cluster.OwnerOverride = u.Username
 		}
 	}
 	fakeOS := os.Getenv("DASHBOARD_FAKE_OS")

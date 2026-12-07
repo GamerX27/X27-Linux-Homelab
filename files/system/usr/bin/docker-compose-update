@@ -112,25 +112,16 @@ require_deps() {
   detect_compose
 }
 
-# ha_elsewhere FILE: the folder holds a high-availability app (dashboard → Cluster) and
-# this host doesn't hold its virtual IP, so the app doesn't run here and isn't updated here.
-ha_elsewhere() {
-  local marker vip
-  marker="$(dirname "$1")/.x27-ha"
-  [[ -f "$marker" ]] || return 1
-  vip=$(sed -n 's/^vip=//p' "$marker" | head -n1)
-  [[ -n "$vip" ]] || return 1
-  ! ip -o addr show 2>/dev/null | grep -qwF "$vip"
+# moved_elsewhere FILE: the folder holds a copy of a stack that was moved to another node
+# (the dashboard leaves it behind, stopped), so it isn't updated here.
+moved_elsewhere() {
+  [[ -f "$(dirname "$1")/.moved-to" ]]
 }
 
-# compose_files FILE: -f arguments for FILE, plus the HA override the dashboard writes next
-# to it (restart policy, ports on the virtual IP).
+# compose_files FILE: -f arguments for FILE.
 compose_files() {
-  local file="$1" ov
-  ov="$(dirname "$file")/compose.x27-ha.yml"
+  local file="$1"
   printf '%s\n' -f "$file"
-  [[ -f "$ov" && -f "$(dirname "$file")/.x27-ha" ]] && printf '%s\n' -f "$ov"
-  return 0
 }
 
 compose_images() {
@@ -301,8 +292,8 @@ collect_compose() {
   local file image abs
   for file in "${files[@]}"; do
     abs=$(abspath "$file"); SCANNED_FILES[$abs]=1
-    if ha_elsewhere "$file"; then
-      echo "› ${C_BOLD}$file${C_RESET} ${C_DIM}(HA app; it runs on the node that holds the virtual IP, update it there)${C_RESET}"
+    if moved_elsewhere "$file"; then
+      echo "› ${C_BOLD}$file${C_RESET} ${C_DIM}(moved to another node; update it there)${C_RESET}"
       continue
     fi
     echo "› ${C_BOLD}$file${C_RESET}"

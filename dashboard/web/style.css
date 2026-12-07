@@ -913,9 +913,6 @@ td.actions { text-align: right; width: 40px; }
   color: var(--text); font-size: 13.5px; min-width: 0; }
 .filter-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 
-/* The HA chip opens the app's HA settings: it should read as clickable. */
-.badge-btn.ha-chip:hover { filter: brightness(1.12); }
-.badge-btn.ha-chip { text-decoration: none; }
 
 /* Row with tight spacing for badges and small items */
 .row.tight { gap: 6px; }

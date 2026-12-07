@@ -4,14 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
-	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storage"
 )
 
@@ -73,106 +72,29 @@ func TestSelf(t *testing.T) {
 	}
 }
 
-func compose(t *testing.T, js string) docker.ComposeFile {
-	t.Helper()
-	cf, err := docker.ParseComposeConfig(js)
+// An old cluster.json with "apps" (high-availability apps, removed) still loads; the
+// field is unknown now and dropped on the next save.
+func TestOldAppsFieldLoadsAndIsDropped(t *testing.T) {
+	tempState(t)
+	old := `{"vip":{"enabled":true,"address":"10.0.0.5","prefix":24,"members":[{"nodeId":"local","priority":150}]},"apps":[{"name":"jellyfin","owner":"me","data":"shared","created":1}],"rev":3}`
+	if err := os.WriteFile(path(), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := Load(); s.Rev != 3 || s.VIP.Address != "10.0.0.5" {
+		t.Fatalf("%+v", s)
+	}
+	if _, err := Update(func(s *State) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cf
-}
-
-func TestCheckData(t *testing.T) {
-	members := []string{LocalID, "a"}
-	shares := []Share{
-		{Mount: storage.Mount{Name: "media"}},                                    // every node
-		{Mount: storage.Mount{Name: "apps"}, Nodes: []string{LocalID, "a", "b"}}, // every member
-		{Mount: storage.Mount{Name: "only-here"}, Nodes: []string{LocalID}},
+	if strings.Contains(string(b), "apps") || strings.Contains(string(b), "jellyfin") {
+		t.Fatalf("the old apps were kept: %s", b)
 	}
-	ok := compose(t, `{"name":"jf","services":{"jellyfin":{"volumes":[
-		{"type":"bind","source":"/var/mnt/apps/jellyfin/config","target":"/config"},
-		{"type":"bind","source":"/var/mnt/media","target":"/media"},
-		{"type":"bind","source":"/etc/localtime","target":"/etc/localtime"},
-		{"type":"volume","source":"cache","target":"/cache"}]}},
-		"volumes":{"cache":{"name":"jf_cache","driver_opts":{"type":"nfs","o":"addr=10.0.0.9","device":":/cache"}}}}`)
-	c := CheckData(ok, shares, members, "/var/mnt", "/home/me/docker/jf")
-	if len(c.Problems) != 0 || strings.Join(c.Shares, ",") != "apps,media" {
-		t.Fatalf("%+v", c)
-	}
-
-	bad := compose(t, `{"name":"jf","services":{"web":{"volumes":[
-		{"type":"bind","source":"/home/me/docker/jf/config","target":"/config"},
-		{"type":"bind","source":"/var/mnt/only-here/x","target":"/x"},
-		{"type":"bind","source":"/var/mnt/unknown","target":"/u"},
-		{"type":"bind","source":"/srv/data","target":"/data"},
-		{"type":"volume","source":"db","target":"/db"}]}},"volumes":{"db":{"name":"jf_db"}}}`)
-	c = CheckData(bad, shares, members, "/var/mnt", "/home/me/docker/jf")
-	if len(c.Problems) != 5 {
-		t.Fatalf("problems %q", c.Problems)
-	}
-	for i, want := range []string{"stack's folder", "isn't mounted on every member", "isn't a cluster share", "/srv/data is on this node's disk", "volume db"} {
-		if !strings.Contains(c.Problems[i], want) {
-			t.Errorf("problem %d: %q lacks %q", i, c.Problems[i], want)
-		}
-	}
-	// A replicated app copies its folder and volumes; the rest it warns about.
-	if len(c.Warnings) != 3 || !strings.Contains(c.Warnings[2], "/srv/data") {
-		t.Fatalf("warnings %q", c.Warnings)
-	}
-}
-
-func TestOverride(t *testing.T) {
-	cf := compose(t, `{"name":"jf","services":{
-		"jellyfin":{"ports":[{"mode":"ingress","target":8096,"published":"8096","protocol":"tcp"},
-			{"target":7359,"published":7359,"protocol":"udp","host_ip":"0.0.0.0"},
-			{"target":9000,"published":"9000","host_ip":"127.0.0.1","protocol":"tcp"}]},
-		"helper":{}}}`)
-	out := Override(cf, "192.168.1.50", true)
-	for _, want := range []string{
-		"services:\n  \"helper\":\n    restart: on-failure\n  \"jellyfin\":\n    restart: on-failure\n    ports: !override\n",
-		"      - target: 8096\n        published: \"8096\"\n        host_ip: \"192.168.1.50\"\n        protocol: tcp\n        mode: ingress\n",
-		"      - target: 7359\n        published: \"7359\"\n        host_ip: \"192.168.1.50\"\n        protocol: udp\n",
-		"      - target: 9000\n        published: \"9000\"\n        host_ip: \"127.0.0.1\"\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in\n%s", want, out)
-		}
-	}
-	if out := Override(cf, "192.168.1.50", false); strings.Contains(out, "ports") || !strings.Contains(out, "restart: on-failure") {
-		t.Errorf("without VIP-only:\n%s", out)
-	}
-}
-
-func TestLock(t *testing.T) {
-	dir := t.TempDir()
-	p := lockPath(dir, "apps", "jf")
-	if p != filepath.Join(dir, "apps/.x27-ha/jf.lock") {
-		t.Fatal(p)
-	}
-	now := time.Unix(1_000_000, 0)
-	if err := writeLock(p, "node-a", now); err != nil {
-		t.Fatal(err)
-	}
-	l, err := readLock(p)
-	if err != nil || l.Node != "node-a" || l.At != now.Unix() {
-		t.Fatalf("%+v %v", l, err)
-	}
-	if who := lockBlocker(l, "node-b", now.Add(10*time.Second)); who != "node-a" {
-		t.Fatal("a fresh lock didn't block")
-	}
-	if lockBlocker(l, "node-a", now.Add(10*time.Second)) != "" {
-		t.Fatal("its own lock blocked a node")
-	}
-	if lockBlocker(l, "node-b", now.Add(lockStale)) != "" {
-		t.Fatal("a stale lock blocked")
-	}
-	removeLock(p, "node-b") // not ours: stays
-	if _, err := readLock(p); err != nil {
-		t.Fatal("removed someone else's lock")
-	}
-	removeLock(p, "node-a")
-	if _, err := readLock(p); err == nil {
-		t.Fatal("lock not removed")
+	if s := Load(); s.Rev != 4 {
+		t.Fatalf("rev %d", s.Rev)
 	}
 }
 

@@ -414,7 +414,7 @@ var All = []Tool{
 			"address":  str("A free IPv4 address in the same subnet as every member, like 192.168.1.50."),
 			"prefix":   integer("The subnet's prefix length, like 24."),
 			"members":  strList("Two or more nodes (ids or names from list_nodes), highest priority first. The main node may be left out."),
-			"failback": boolean("Move the address back to the first member by itself when it's healthy again. Leave off when there are HA apps: they'd restart on an out-of-date copy."),
+			"failback": boolean("Move the address back to the first member by itself when it's healthy again. Leave off to keep it where it is until you move it (vip_switchover)."),
 		},
 		Required:    []string{"enabled"},
 		Description: "Set up, change or turn off the cluster's virtual IP. The main node's certificate is made again to include the address, and its dashboard may restart.",
@@ -434,7 +434,7 @@ var All = []Tool{
 	{Name: "vip_switchover", Scope: Admin,
 		Params:      map[string]any{"to": str("The member (id or name) that should hold the virtual IP.")},
 		Required:    []string{"to"},
-		Description: "Move the virtual IP to another member on purpose (also how it moves back when failback is off): the HA apps stop on the current holder, replicated ones send a final copy, and they start on the new holder.",
+		Description: "Move the virtual IP to another member on purpose.",
 		Run: func(c Call) (any, error) {
 			to, err := c.resolveNode(c.str("to"))
 			if err != nil {
@@ -508,88 +508,6 @@ var All = []Tool{
 				}
 			}
 			return output(c.post("/api/cluster/shares", body))
-		}},
-	{Name: "list_ha_apps", Scope: Read, Params: map[string]any{},
-		Description: "High-availability apps: stacks that run on whichever member holds the virtual IP. For each: where its data is (shared: on cluster shares; synced: changed files sent to the other members every few seconds; replicated: full copies every interval), whether its ports are only on the virtual IP, and its state on each member (running, standby, waiting for another node's lock, failed), when it last started and how old each member's copy is.",
-		Run: func(c Call) (any, error) {
-			cl, err := clusterState(c)
-			if err != nil {
-				return nil, err
-			}
-			out := []map[string]any{}
-			for _, a := range cl.State.Apps {
-				per := []map[string]any{}
-				for _, m := range cl.Members {
-					if m.Local == nil {
-						continue
-					}
-					for _, as := range m.Local.Apps {
-						if as.Name != a.Name {
-							continue
-						}
-						e := map[string]any{"node": m.Name, "state": as.State, "running": as.Running}
-						if as.Detail != "" {
-							e["detail"] = as.Detail
-						}
-						if as.Lock != "" {
-							e["lock"] = as.Lock
-						}
-						if as.ActiveFrom > 0 {
-							e["lastStarted"] = ago(as.ActiveFrom)
-						}
-						if as.ReplicaAt > 0 {
-							e["copyTaken"] = ago(as.ReplicaAt)
-						}
-						per = append(per, e)
-					}
-				}
-				e := map[string]any{"stack": a.Name, "data": a.Data, "vipOnly": a.VIPOnly, "shares": a.Shares, "members": per}
-				switch a.Data {
-				case "replicated":
-					e["intervalMinutes"] = a.Interval / 60
-				case "synced":
-					e["intervalSeconds"] = a.Interval
-				}
-				out = append(out, e)
-			}
-			return out, nil
-		}},
-	{Name: "set_ha_app", Scope: Admin,
-		Params: map[string]any{
-			"stack":            str("Stack name, on the node that holds the virtual IP."),
-			"remove":           boolean("Make it an ordinary app again: it keeps running where it is; the other members' copies stay, stopped."),
-			"data":             enum("shared: all its data is on cluster shares on every member (instant failover). synced: the files that changed are sent to the other members every interval_seconds (default 30). replicated: its whole folder and volumes are copied every interval_minutes. With synced or replicated a failover can lose up to one interval.", "shared", "synced", "replicated"),
-			"interval_minutes": integer("Replicated: minutes between copies (default 15)."),
-			"interval_seconds": integer("Synced: seconds between syncs, 10 to 3600 (default 30)."),
-			"vip_only":         boolean("Publish its ports only on the virtual IP, not on the nodes' own addresses."),
-		},
-		Required:    []string{"stack"},
-		Description: "Make a stack a high-availability app, change one, or make it ordinary again. Shared mode is refused if any of its data is on a node's own disk; the reply lists what.",
-		Run: func(c Call) (any, error) {
-			name := c.str("stack")
-			if c.boolean("remove") {
-				return output(c.Do(c.User, "DELETE", "/api/cluster/apps/"+seg(name), nil))
-			}
-			cl, err := clusterState(c)
-			if err != nil {
-				return nil, err
-			}
-			body := map[string]any{"name": name, "data": c.str("data"), "interval": c.num("interval_minutes", 15) * 60, "vipOnly": c.boolean("vip_only")}
-			if c.str("data") == "synced" {
-				body["interval"] = c.num("interval_seconds", 30)
-			}
-			for _, a := range cl.State.Apps {
-				if a.Name == name {
-					if body["data"] == "" {
-						body["data"] = a.Data
-					}
-					return output(c.post("/api/cluster/apps/"+seg(name), body))
-				}
-			}
-			if body["data"] == "" {
-				return nil, errors.New("choose data: shared or replicated")
-			}
-			return output(c.post("/api/cluster/apps", body))
 		}},
 	{Name: "container_updates", Scope: Read, Params: with(nil),
 		Description: "Which container images on a node have a newer version in their registry, which containers and stacks use them, and the running or last update job.",

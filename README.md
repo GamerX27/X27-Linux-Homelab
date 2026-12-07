@@ -254,7 +254,7 @@ always wins, so links and reloads land where they point.
   OS on several at once, switch their channel, and update containers on all of them.
 - **Docker:** **Stacks** shows every node's compose stacks and their containers, one section
   per node, behind a single filter: start, stop, update, edit, remove, back up, move to another
-  node (see [Moving an app](#moving-an-app-to-another-node)) or make highly available, with
+  node (see [Moving an app](#moving-an-app-to-another-node)), with
   logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors
   and warnings highlighted, download. **Custom compose…** writes or edits a `compose.yml` on any
   node from here, so no node has to be opened first. **Backups** (apps archived on a schedule or
@@ -283,9 +283,8 @@ always wins, so links and reloads land where they point.
 - **Updates:** the OS image across the fleet: which node has an update, and updating several at
   once.
 - **Settings** holds the pages that belong to no single node, one menu on the left:
-  **Cluster** (a [virtual IP](#cluster) with two or more member nodes,
-  [shares mounted on every node](#cluster-shares), and
-  [high-availability apps](#high-availability-apps) that run wherever the virtual IP is),
+  **Cluster** (a [virtual IP](#cluster) with two or more member nodes and
+  [shares mounted on every node](#cluster-shares)),
   **Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
   node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
   worked), and **Account** (picture, theme, logging out). Your sidebar picture comes from
@@ -310,9 +309,8 @@ main node (a member standing in for it shows it too, read-only).
 
 #### Virtual IP
 
-One extra address on your LAN that reaches the dashboard, and your
-[HA apps](#high-availability-apps), whichever node is up. Pick a free address in the same
-subnet as the members, and **two or more member nodes** in priority order. The first member
+One extra address on your LAN that reaches the dashboard, whichever node is up. Pick a free
+address in the same subnet as the members, and **two or more member nodes** in priority order. The first member
 that's up holds the address; if it, or its dashboard, stops, the next one takes it within a few
 seconds (VRRP through keepalived, unicast between the members).
 
@@ -327,11 +325,10 @@ seconds (VRRP through keepalived, unicast between the members).
   between members — each move restarts a dashboard, which is what the check would otherwise
   see as an outage. A dashboard that never comes back still loses the address after two
   minutes.
-- **Move back to the first member by itself** (failback) is off by default once there are HA
-  apps: moving back on its own would restart a replicated app on an out-of-date copy. Use
-  **Move virtual IP here** on a member instead: the HA apps stop where they run, replicated
-  ones send a final copy, every other member gives the address up, and the apps start on the
-  new holder.
+- **Move back to the first member by itself** (failback) moves the address back once that
+  member is healthy again. With it off, the address stays where it is until you use
+  **Move virtual IP here** on a member: every other member gives the address up and the
+  chosen member takes it.
 - Members must be paired by their IPv4 address. Setting the address up makes the main node's
   certificate again so it includes it; browsers and MCP clients see a new fingerprint once.
 - A virtual IP set up before the Cluster page (main node + standby) becomes a cluster virtual
@@ -353,52 +350,14 @@ services:
   jellyfin:
     image: jellyfin/jellyfin
     volumes:
-      - ./config:/config              # local, or replicated if it's an HA app
+      - ./config:/config              # this node's own disk
       - /var/mnt/media:/media:ro      # cluster share "media", mounted on every node
     ports: ["8096:8096"]
 ```
 
-Moving Jellyfin, or failing it over, only carries `./config`; the media stays on the NAS.
+Moving Jellyfin to another node only carries `./config`; the media stays on the NAS.
 Moving an app to a node that doesn't have a `/var/mnt/<name>` it uses is refused. The stack
 editor's **Insert share path** adds the line for a share.
-
-#### High-availability apps
-
-An HA app runs on whichever member holds the virtual IP. If that node goes offline, the next
-member starts it. Make one from the Cluster page or a stack's **⋯ → Make highly available…**
-(on the node that holds the virtual IP). Where its data is, per app (shared, replicated or
-synced):
-
-- **Shared:** all its data is on cluster shares mounted on every member (bind mounts under
-  `/var/mnt/<share>`, or NFS volumes). Failover is instant. The dashboard refuses this mode and
-  lists what's on a node's own disk otherwise. A lock file on the share
-  (`/var/mnt/<share>/.x27-ha/<app>.lock`, refreshed every 10 s) keeps two nodes from running it
-  at once when they can't see each other: a node waits until another node's lock is 30 s old.
-- **Replicated:** its folder and named volumes are copied from the node running it to the other
-  members every interval (default 15 minutes), paused for a moment while the copy is taken. A
-  failover can lose up to one interval of changes. A node taking over first asks the others
-  whether one ran it after its copy, and gets the final copy from there if so; if nobody
-  answers, it starts from its own copy and says how old it is.
-
-- **Synced:** like replicated, but only the files that changed travel, every 10 seconds to an
-  hour (default 30 seconds). The node running the app sends its file list, each member says
-  which files it lacks or has different, and only those are sent, with the list so deleted files
-  go too. Changed files land through a rename, so a member never has half a file. Small changes
-  are sent with the app paused for a moment; the first sync sends everything while it runs. A
-  failover can lose up to one interval; a node taking over first gets the last changes from the
-  node that ran it, if it answers. This suits apps with more data than you'd copy whole, like
-  Jellyfin's `config` (keep the media itself on a cluster share).
-
-**Ports only on the virtual IP** publishes the app's ports on that address only, so it isn't
-reachable on the nodes' own addresses. Nothing is blocked by a firewall; the ports just aren't
-published there.
-
-The dashboard never edits your `compose.yml`. It writes `compose.x27-ha.yml` next to it
-(`restart: on-failure`, so Docker doesn't start the app at boot on a node without the virtual
-IP, and the ports on the virtual IP) and a `.x27-ha` marker, and copies `compose.yml` and
-`.env` to every member, again every 5 minutes after you edit it. On a node without the virtual
-IP the stack shows **HA · standby copy**, Start is refused, and `docker-compose-update` skips
-it. HA apps need Docker Compose 2.24 or newer.
 
 ### Moving an app to another node
 

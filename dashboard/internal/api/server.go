@@ -407,7 +407,7 @@ func NewMain(o Options) (http.Handler, error) {
 	moveMainRoutes(api, localAPI, store)
 	cl = clusterMainRoutes(api, local, localAPI, store, o.StandbyFor != "")
 	// The other members of the virtual IP reach the main node's cluster API with the
-	// cluster's secret (replicas, takeover checks).
+	// cluster's secret (their status checks).
 	mux.Handle("/api/v1/cluster/", clusterPeer(localAPI))
 	tokens, _, err := aiRoutes(mux, api, o)
 	if err != nil {
