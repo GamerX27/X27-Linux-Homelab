@@ -146,7 +146,7 @@ var All = []Tool{
 			return st, nil
 		}},
 	{Name: "get_channel", Scope: Read, Params: with(nil),
-		Description: "The node's release channel (stable, testing, testing-alma), the channels it can switch to, and a switch waiting for a reboot. outdated means it runs an end-of-life tag of its channel (e.g. Fedora 44 after stable moved to 45) and gets no more updates; switching to its own channel moves it.",
+		Description: "The node's release channel (stable, testing), the channels it can switch to, and a switch waiting for a reboot. outdated means it runs an image of its channel that isn't the channel's tag (e.g. the old :45 tag instead of :stable) and doesn't get the channel's updates; switching to its own channel moves it.",
 		Run:         func(c Call) (any, error) { return passthrough(c.nodeGet("/os/channel")) }},
 	{Name: "list_stacks", Scope: Read, Params: with(nil),
 		Description: "The Docker apps (compose stacks) on a node: name, folder, containers running out of total, published ports. Apps in ~/docker can be edited.",
@@ -669,7 +669,7 @@ var All = []Tool{
 		Description: "Reboot a node now. Its containers restart with it.",
 		Run:         func(c Call) (any, error) { return output(c.nodePost("/power/reboot", nil)) }},
 	{Name: "switch_channel", Scope: Admin,
-		Params:      with(map[string]any{"channel": enum("Channel to follow.", "stable", "testing", "testing-alma")}),
+		Params:      with(map[string]any{"channel": enum("Channel to follow.", "stable", "testing")}),
 		Required:    []string{"node", "channel"},
 		Description: "Make a node follow another release channel. It downloads that image now and runs it after the next reboot; data and containers stay.",
 		Run: func(c Call) (any, error) {

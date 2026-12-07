@@ -48,7 +48,7 @@ func fakeAdvance() {
 	case PhaseChecking:
 		if now.Sub(fake.started) > 2*time.Second {
 			j.Phase, j.To = PhaseDownloading, fake.next
-			fakeLogf("Pulling manifest: ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:44")
+			fakeLogf("Pulling manifest: ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:stable")
 			fakeLogf("ostree chunk layers needed: %d (1.2 GB)", fakeLayers)
 		}
 	case PhaseDownloading:
@@ -110,7 +110,7 @@ func fakeStatus() Status {
 	fake.Lock()
 	defer fake.Unlock()
 	fakeAdvance()
-	booted := Deployment{Version: fake.version, Booted: true, Image: "ghcr.io/gamerx27/x27-linux-homelab:44",
+	booted := Deployment{Version: fake.version, Booted: true, Image: "ghcr.io/gamerx27/x27-linux-homelab:stable",
 		Digest: "sha256:fake-" + fake.version, Timestamp: time.Now().Add(-7 * 24 * time.Hour).Unix()}
 	st := Status{Supported: true, Deployments: []Deployment{booted}, BootID: fakeBootID()}
 	if j := fake.job; j != nil && (j.Phase == PhaseStaged || j.Phase == PhaseRebooting) {

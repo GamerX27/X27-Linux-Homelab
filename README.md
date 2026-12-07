@@ -44,14 +44,14 @@ dashboard.
 Rebase onto the image, reboot, then rebase again to switch to signed (verified) pulls:
 
 ```sh
-sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/gamerx27/x27-linux-homelab:45
+sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/gamerx27/x27-linux-homelab:stable
 systemctl reboot
 
-sudo rpm-ostree rebase ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:45
+sudo rpm-ostree rebase ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:stable
 systemctl reboot
 ```
 
-For a VM, use `x27-linux-homelab-vm` instead.
+For a VM, use `x27-linux-homelab-vm` instead. For the testing channel, use `:testing` instead of `:stable`.
 
 ---
 
@@ -63,7 +63,6 @@ Each machine follows one channel and only gets updates from it.
 |---|---|---|
 | `stable` | Fedora 45 | Everyday use. The default. |
 | `testing` | Fedora 45 | Trying changes before they reach `stable`, and the next Fedora once it moves on. May break. |
-| `testing-alma` | AlmaLinux 10 | Trying AlmaLinux. May break. Older kernel (6.12 with backports), so very new hardware may not work. |
 
 Switch with `channel`:
 
@@ -78,29 +77,31 @@ The dashboard does the same on a node's **Updates** page, or for several nodes a
 settings stay; only the OS changes. To undo it, roll back (`sudo rpm-ostree rollback` or **Roll back** in the dashboard)
 before the next update.
 
-**Fedora 44 is end of life.** `stable` moved to Fedora 45, and the `:44` images get no more
-updates. A machine still on 44 says so in `channel` and on its **Updates** page (and gets an
-**end of life** badge on **Nodes**). Move it with `channel stable` or **Move to Fedora 45**,
-then reboot.
+**Channels are tags now.** The images used to be tagged by Fedora version (`:45`, `:44`), with
+separate `x27-linux-homelab-testing` images for `testing`. Those are no longer supported. A machine
+still on one says so in `channel` and on its **Updates** page (and gets an **end of life** badge
+on **Nodes**). Move it with `channel stable` (or `channel testing`) or the **Move** button,
+then reboot. A machine whose `channel` is too old to know about tags can be moved by hand:
+`sudo rpm-ostree rebase ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:stable`
+(`x27-linux-homelab-vm:stable` for a VM).
 
 <details>
 <summary>Image names and tags</summary>
 
-All images are at `ghcr.io/gamerx27/`, signed, and rebuilt every Sunday at 02:00 UTC with
-security updates only. On the 1st of the month the base image is refreshed and everything is
-upgraded. The `testing` images aren't rebuilt on a schedule, only when that branch changes.
+All images are at `ghcr.io/gamerx27/`, signed, and rebuilt every Sunday at 22:00 UTC with all
+updates. They build from a copy of Fedora's bootc image that is refreshed every day. `testing`
+isn't rebuilt on a schedule, only when that branch changes.
 
 | Channel | Bare metal | VM | Branch |
 |---|---|---|---|
-| `stable` | `x27-linux-homelab:45` | `x27-linux-homelab-vm:45` | `main` |
-| `testing` | `x27-linux-homelab-testing:45` | `x27-linux-homelab-vm-testing:45` | `testing` |
-| `testing-alma` | `x27-linux-homelab-alma-testing:10` | `x27-linux-homelab-vm-alma-testing:10` | `testing-alma` |
+| `stable` | `x27-linux-homelab:stable` | `x27-linux-homelab-vm:stable` | `main` |
+| `testing` | `x27-linux-homelab:testing` | `x27-linux-homelab-vm:testing` | `testing` |
 
-Every image has three tags (shown for `stable`):
+Each build has these tags (shown for `stable`):
 
-- `:45` follows the channel. This is what `channel` uses.
-- `:<date>-45` (e.g. `:20261108-45`) is one fixed build, for pinning or rolling back.
-- `:latest` is the newest build, whatever its version.
+- `:stable` follows the channel. This is what `channel` uses.
+- `:<date>-stable` (e.g. `:20261213-stable`) is one fixed build, for pinning or rolling back.
+- `:latest` is the newest `stable` build.
 
 Only `stable` gets [releases](#releases).
 
@@ -162,7 +163,7 @@ Nothing is saved if the test message doesn't arrive. The **Gotify messages** car
 
 ```
 X27-Linux Homelab 45 (2026-11-08) → X27-Linux Homelab 45 (2026-11-15)
-Image: ghcr.io/gamerx27/x27-linux-homelab:45
+Image: ghcr.io/gamerx27/x27-linux-homelab:stable
 Digest: sha256:5f2e…
 Packages: 12 upgraded, 1 removed, 1 added
 
@@ -673,7 +674,7 @@ is turned off.
 Every `stable` build publishes a [GitHub Release](../../releases) listing what changed: key
 versions (kernel, systemd, Docker…), commits, and the packages upgraded, added or removed.
 
-- `vYYYY.MM.DD`: the weekly security rebuild, or the monthly full update on the 1st
+- `vYYYY.MM.DD`: the weekly Sunday rebuild
 - `vYYYY.MM.DD.N`: builds from changes pushed in between
 
 ### Signing

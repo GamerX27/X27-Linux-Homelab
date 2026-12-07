@@ -37,10 +37,11 @@ type Status struct {
 	StagedChannel string `json:"stagedChannel"`
 	VM            bool   `json:"vm"`
 	BootedTag     string `json:"bootedTag"`
-	// On its channel's image but a tag nothing builds any more (stable on :44 after stable
-	// moved to :45): no more updates. Switching to Current moves it to the channel's tag.
+	// On its channel but not the channel's tag (the old :45 or :44 tags, the old -testing
+	// images, a pinned date): it doesn't follow the channel's updates. Switching to Current
+	// moves it to the channel's tag.
 	Outdated    bool      `json:"outdated"`
-	BootedAbout string    `json:"bootedAbout"` // what the old tag runs, e.g. "Fedora 44"
+	BootedAbout string    `json:"bootedAbout"` // what the old tag runs, e.g. "the old :45 tag"
 	Channels    []Channel `json:"channels"`
 	Switching   bool      `json:"switching"`          // a switch is downloading right now
 	Progress    *Progress `json:"progress,omitempty"` // how far that switch is, while Switching
@@ -160,7 +161,7 @@ func Log() string {
 
 // ---- Fake (dashboard serve --dev with DASHBOARD_FAKE_OS) --------------------------------
 
-// The fake node starts on stable's old Fedora 44 tag, so dev mode shows the end-of-life notice.
+// The fake node starts on stable's old :45 tag, so dev mode shows the end-of-life notice.
 var fake = struct {
 	sync.Mutex
 	current, target string
@@ -170,9 +171,8 @@ var fake = struct {
 
 func fakeChannels() []Channel {
 	return []Channel{
-		{Name: "stable", About: "Fedora 45, production", Image: "ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:45"},
-		{Name: "testing", About: "Fedora 45, may break", Image: "ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab-testing:45"},
-		{Name: "testing-alma", About: "AlmaLinux 10, may break", Image: "ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab-alma-testing:10"},
+		{Name: "stable", About: "Fedora 45, production", Image: "ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:stable"},
+		{Name: "testing", About: "Fedora 45, may break", Image: "ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:testing"},
 	}
 }
 
@@ -184,8 +184,8 @@ func fakeGet() Status {
 		if c.Name == fake.current {
 			s.Booted = c.Image
 			if fake.outdated {
-				s.Booted = strings.TrimSuffix(c.Image, ":45") + ":44"
-				s.Outdated, s.BootedTag, s.BootedAbout = true, "44", "Fedora 44"
+				s.Booted = strings.TrimSuffix(c.Image, ":"+c.Name) + ":45"
+				s.Outdated, s.BootedTag, s.BootedAbout = true, "45", "the old :45 tag"
 			}
 		}
 		if c.Name == fake.target {

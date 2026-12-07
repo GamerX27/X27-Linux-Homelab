@@ -1,7 +1,8 @@
 name: build
 on:
   schedule:
-    - cron: "0 2 * * *" # daily at 02:00 UTC; plan decides whether that day builds
+    - cron: "0 3 * * *" # daily at 03:00 UTC: refresh the base image only
+    - cron: "0 22 * * 0" # Sundays at 22:00 UTC: refresh the base, then build both images
   push:
     paths:
       - "recipes/**"
@@ -38,29 +39,27 @@ on:
         default: false
         type: boolean
 
-# Both images build from the same frozen base image, so they run in parallel.
-# main is production (Fedora 45). The testing branch builds separate *-testing images (also
-# Fedora 45 for now), so it never touches the production images.
+# Both images build from the same base image, so they run in parallel.
+# Channels are tags: main builds :stable (production), the testing branch builds :testing, in the
+# same image repos (see build-image.yml). Both are Fedora 45 for now.
 # Every job is gated on github.server_url so the Forgejo mirror (git.xlabsx27.com), whose
 # Actions also read .github/workflows, skips them (through plan); they only run on GitHub.
 #
-# Update cycle: the recipes build from frozen copies of the upstream base images
+# Update cycle: the recipes build from copies of the upstream base images
 # (ghcr.io/gamerx27/x27-base-*), which upstream rebuilds daily. refresh-base copies the newest
-# ones on the 1st of the month, and the build then runs a full dnf upgrade. Every other build
-# that month uses the same base plus `dnf upgrade --security` (see common.yml).
+# ones every day; the images are built from them once a week, on Sunday night, with a full
+# dnf upgrade on top (see common.yml).
 #
-# BASES is upstream=mirror for every frozen base. Moving to a new Fedora: change it here and
+# BASES is upstream=mirror for every base. Moving to a new Fedora: change it here and
 # in the recipes; plan sees the new mirror tag is missing and refreshes before that build.
 env:
   BASES: >-
     quay.io/fedora/fedora-bootc:45=x27-base-fedora-bootc:45
-    quay.io/almalinuxorg/almalinux-bootc:10=x27-base-almalinux-bootc:10
 
 jobs:
-  # The schedule fires daily but only builds on Sundays (security updates) and on the 1st
-  # (base refresh and full upgrade). One cron instead of two, so a 1st that falls on a
-  # Sunday builds once. Pushes, pull requests and dispatches always build, and refresh first
-  # when a mirror in BASES doesn't exist yet.
+  # The daily cron only refreshes the base mirrors; the Sunday cron refreshes them and builds.
+  # Pushes, pull requests and dispatches always build, and refresh first when a mirror in
+  # BASES doesn't exist yet (or refresh_base is ticked).
   plan:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
@@ -73,14 +72,14 @@ jobs:
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
           REFRESH: ${{ inputs.refresh_base }}
           TOKEN: ${{ github.token }}
         run: |
-          build=true refresh="${REFRESH:-false}" sunday=false
+          build=true refresh="${REFRESH:-false}"
           if [[ "$EVENT" == schedule ]]; then
-            if [[ "$(date -u +%u)" == 7 ]]; then sunday=true; fi
-            if [[ "$(date -u +%d)" == 01 ]]; then refresh=true; fi
-            if [[ "$sunday" == false && "$refresh" == false ]]; then build=false; fi
+            refresh=true
+            if [[ "$CRON" != "0 22 * * 0" ]]; then build=false; fi
           fi
           if [[ "$build" == true && "$refresh" == false ]]; then
             owner="${GITHUB_REPOSITORY_OWNER,,}"
@@ -148,28 +147,11 @@ jobs:
       packages: write
       id-token: write
 
-  # Scheduled runs only fire on the default branch, so testing-alma's scheduled builds are
-  # started from here. The testing branch (Fedora 45) has no scheduled builds; it only builds
-  # when something is pushed to it, or by hand.
-  testing-alma:
-    needs: [plan, refresh-base]
-    if: >-
-      always() && needs.plan.outputs.build == 'true' && needs.refresh-base.result != 'failure'
-      && github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    steps:
-      - name: Start the testing-alma build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref testing-alma
-
   # A GitHub Release per build (main only), with what changed (scripts/release-notes.sh). The weekly
-  # scheduled build is vYYYY.MM.DD; pushes and dispatches are minor releases vYYYY.MM.DD.N.
+  # Sunday build is vYYYY.MM.DD; pushes and dispatches are minor releases vYYYY.MM.DD.N.
   # Runs when no image build failed; a single-recipe dispatch skips the other image, which
-  # the notes then take from its last published :45.
-  # Scheduled days that plan skips build nothing, so they get no release either. The check
+  # the notes then take from its last published :stable.
+  # The daily refresh-only runs build nothing, so they get no release either. The check
   # is on plan's answer and on each build by name: a skipped reusable-workflow job doesn't
   # reliably read as "skipped" in needs.*.result, which let those days publish a release.
   release:

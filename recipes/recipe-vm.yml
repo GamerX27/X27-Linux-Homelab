@@ -6,8 +6,8 @@ description: X27-Linux Homelab (VM) - minimal headless Fedora bootc with Docker 
 base-image: ghcr.io/gamerx27/x27-base-fedora-bootc
 image-version: 45
 
-# Builds from a frozen copy of quay.io/fedora/fedora-bootc:45, refreshed monthly (see
-# .github/workflows/build.yml).
+# Builds from a copy of quay.io/fedora/fedora-bootc:45 that is refreshed daily; the image
+# itself is rebuilt weekly on Sunday night (see .github/workflows/build.yml).
 #
 # Compiles the dashboard (dashboard/, Go) on the same Fedora release as the image, so the
 # cgo PAM binding links against the same glibc and libpam. Tests run first: a failing test

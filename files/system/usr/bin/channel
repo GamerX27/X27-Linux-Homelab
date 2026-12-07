@@ -7,14 +7,13 @@ set -euo pipefail
 REGISTRY=ghcr.io/gamerx27
 TRANSPORT=ostree-image-signed:docker://
 
-# channel -> image name suffix and tag. The VM images add "-vm" after x27-linux-homelab.
-declare -A SUFFIX=([stable]="" [testing]="-testing" [testing-alma]="-alma-testing")
-declare -A TAG=([stable]=45 [testing]=45 [testing-alma]=10)
-declare -A ABOUT=([stable]="Fedora 45, production" [testing]="Fedora 45, may break" [testing-alma]="AlmaLinux 10, may break")
-CHANNELS=(stable testing testing-alma)
-# What each channel's Fedora (or AlmaLinux) was called on the tags it moved away from, so
-# a machine left on an old tag is told what it runs. Anything else reads as the tag.
-declare -A OLD=([stable:44]="Fedora 44")
+# Channels are tags of one image: x27-linux-homelab:<channel>, or x27-linux-homelab-vm:<channel>.
+declare -A TAG=([stable]=stable [testing]=testing)
+declare -A ABOUT=([stable]="Fedora 45, production" [testing]="Fedora 45, may break")
+CHANNELS=(stable testing)
+# What the images a channel moved away from were called, so a machine left on one is told
+# what it runs. Anything else reads as the tag.
+declare -A OLD=([stable:44]="Fedora 44" [stable:45]="the old :45 tag" [testing:45]="the old -testing image")
 
 usage() {
   cat <<'EOF'
@@ -43,7 +42,7 @@ die() {
 }
 
 # The booted deployment's image reference, e.g.
-# ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab-vm-testing:45
+# ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab-vm:testing
 booted_ref() {
   rpm-ostree status --json 2>/dev/null |
     jq -r 'first(.deployments[]? | select(.booted == true)) | ."container-image-reference" // empty'
@@ -55,26 +54,37 @@ staged_ref() {
     jq -r 'first(.deployments[]? | select(.staged == true)) | ."container-image-reference" // empty'
 }
 
-# Image reference -> channel name, or "" for an image that isn't one of ours.
+# Image reference -> channel name, or "" for an image that isn't one of ours. The channel is
+# the tag (:testing, or a pinned :20261213-testing). Before channels were tags, the testing
+# images were x27-linux-homelab[-vm]-testing:45; those, and every other tag of ours (:45,
+# :44, :latest), map to their channel too, and outdated() then flags them.
 channel_of() {
-  local name="${1##*/}" c
+  local name="${1##*/}" tag
+  [[ -n "$name" ]] || return 0
+  tag="$(tag_of "$1")"
   name="${name%%:*}"
   name="${name/x27-linux-homelab-vm/x27-linux-homelab}"
-  for c in "${CHANNELS[@]}"; do
-    [[ "$name" == "x27-linux-homelab${SUFFIX[$c]}" ]] && echo "$c" && return
-  done
+  case "$name" in
+    x27-linux-homelab-testing) echo testing ;;
+    x27-linux-homelab)
+      case "$tag" in
+        testing | *-testing) echo testing ;;
+        *) echo stable ;;
+      esac
+      ;;
+  esac
   return 0
 }
 
-# The tag of an image reference: ...:44 -> 44.
+# The tag of an image reference: ...:stable -> stable.
 tag_of() {
   local name="${1##*/}"
   [[ "$name" == *:* ]] && echo "${name##*:}"
   return 0
 }
 
-# A machine on its channel's image but an old tag (e.g. stable on :44 after stable moved to
-# :45) gets no more updates: nothing builds that tag any more. "channel <name>" moves it.
+# A machine on its channel but not on the channel's tag (e.g. the old :45 or :44, or a pinned
+# date) doesn't follow the channel's updates. "channel <name>" moves it to the tag.
 outdated() {
   local cur="$1" tag="$2"
   [[ -n "$cur" && -n "$tag" && "$tag" != "${TAG[$cur]}" ]]
@@ -87,7 +97,7 @@ old_name() {
 image_for() {
   local vm=""
   [[ "$2" == *x27-linux-homelab-vm* ]] && vm="-vm"
-  echo "${TRANSPORT}${REGISTRY}/x27-linux-homelab${vm}${SUFFIX[$1]}:${TAG[$1]}"
+  echo "${TRANSPORT}${REGISTRY}/x27-linux-homelab${vm}:${TAG[$1]}"
 }
 
 show() {
