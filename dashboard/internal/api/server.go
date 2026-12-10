@@ -20,6 +20,7 @@ import (
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/activity"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/auth"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/catalog"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/cluster"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/network"
@@ -157,6 +158,22 @@ func NewMain(o Options) (http.Handler, error) {
 		w.Header().Set("Cache-Control", "no-cache")
 		static.ServeHTTP(w, r)
 	}))
+	// App icons come from the App store in use, which can change without a new dashboard.
+	mux.HandleFunc("GET /appicons/{file}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutSuffix(r.PathValue("file"), ".svg")
+		f := ""
+		if ok {
+			f = catalog.IconFile(id)
+		}
+		if f == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, f)
+	})
 
 	mux.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Username, Password string }

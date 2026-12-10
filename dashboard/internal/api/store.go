@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/activity"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storefetch"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storesync"
 )
 
@@ -44,7 +46,7 @@ func (l *Local) recreateIfRunning(o docker.Owner, name string) (bool, error) {
 }
 
 // storeSweep applies store updates to the apps whose files weren't edited, for every user.
-// It runs a little after the dashboard starts (a new dashboard version brings the new store).
+// It runs a little after the dashboard starts and after every download that changed the store.
 func (l *Local) storeSweep() {
 	owners := storesync.Owners()
 	if l.Dev {
@@ -78,6 +80,20 @@ func (l *Local) storeSweep() {
 }
 
 func (l *Local) storeRoutes(mux *http.ServeMux) {
+	// Where this machine's App store comes from, and a check for a newer one.
+	mux.HandleFunc("GET /apps/store", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, l.storeGet.Status())
+	})
+	mux.HandleFunc("POST /apps/store/check", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+		changed, err := l.checkStore(ctx)
+		act(r, "check for App store updates", err)
+		if changed {
+			go l.storeSweep()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"changed": changed, "store": l.storeGet.Status()})
+	})
 	// What the store would write now next to what the app has, for the side-by-side view.
 	mux.HandleFunc("GET /docker/stacks/{name}/store", func(w http.ResponseWriter, r *http.Request) {
 		o, err := l.owner(r)
@@ -153,10 +169,33 @@ func (e storeErr) Error() string { return string(e) }
 
 func errNotStore(name string) error { return storeErr(name + " isn't from the App store") }
 
-// startStoreSweep runs storeSweep once, after the dashboard has settled.
+// checkStore downloads the store for this machine's channel; a changed store is swept in
+// right away (unedited apps get the new version).
+func (l *Local) checkStore(ctx context.Context) (bool, error) {
+	changed, err := l.storeGet.Check(ctx, storefetch.Branch(l.channelStatus(false).Current))
+	if err != nil {
+		log.Printf("app store: %v", err)
+	}
+	return changed, err
+}
+
+// startStoreSweep checks the store and sweeps once the dashboard has settled, then checks
+// again every storefetch.Every.
 func (l *Local) startStoreSweep() {
 	go func() {
 		time.Sleep(20 * time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		l.checkStore(ctx)
+		cancel()
 		l.storeSweep()
+		for {
+			time.Sleep(storefetch.Every)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			changed, _ := l.checkStore(ctx)
+			cancel()
+			if changed {
+				l.storeSweep()
+			}
+		}
 	}()
 }

@@ -1,0 +1,47 @@
+services:
+  # Connects with the UUID and token Forgejo gave it. data/config.yml is made on the first
+  # start and is yours to change after that.
+  runner:
+    image: data.forgejo.org/forgejo/runner:13
+    container_name: [[.Name]]
+    user: "[[.UID]]:[[.GID]]"
+    restart: unless-stopped
+    depends_on:
+      docker:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DOCKER_HOST: tcp://docker:2375
+    volumes:
+      - ./data:/data
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        [ -s /data/config.yml ] || forgejo-runner generate-config > /data/config.yml
+        printf %s "$$RUNNER_TOKEN" > /tmp/token
+        set --
+        for l in $$(echo "$$RUNNER_LABELS" | tr , ' '); do set -- "$$@" --label "$$l"; done
+        exec forgejo-runner daemon --config /data/config.yml --url "$$FORGEJO_URL" --uuid "$$RUNNER_UUID" --token-url file:///tmp/token "$$@"
+
+  # The jobs' own Docker, so a workflow can't see or touch the apps on this machine. Only the
+  # runner can reach it; it isn't published.
+  docker:
+    image: docker.io/library/docker:29-dind
+    container_name: [[.Name]]_docker
+    privileged: true
+    restart: unless-stopped
+    command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+    healthcheck:
+      test: ["CMD", "docker", "-H", "tcp://127.0.0.1:2375", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    volumes:
+      - docker:/var/lib/docker
+
+volumes:
+  docker:

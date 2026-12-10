@@ -3,10 +3,14 @@
 package api
 
 import (
+	"path/filepath"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storefetch"
 	"io"
 	"log"
 	"mime"
@@ -127,6 +131,7 @@ type Local struct {
 	docker    *docker.Client
 	updater   *docker.Updater
 	stackJobs *docker.StackJobs
+	storeGet  *storefetch.Fetcher // keeps the App store up to date (store.go)
 	backups   *backup.Manager
 	files     files.Runner
 	fileJobs  *files.Jobs
@@ -158,6 +163,8 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 		sampler: system.NewSampler(), checker: osupdate.NewChecker(), docker: d, updater: docker.NewUpdater(d),
 		stackJobs: docker.NewStackJobs(d), backups: backup.New(d), files: files.Runner{Dev: dev}}
 	l.fileJobs = files.NewJobs(l.files)
+	l.storeGet = storefetch.New(filepath.Join(config.StateDir, "store"))
+	l.storeGet.Start()
 	l.fileJobs.OnDone = func(user string, j files.Job) {
 		what := "files " + j.Kind + " " + j.Name
 		e := activity.Entry{User: user, Action: what, OK: j.Phase != "failed", Error: j.Error}

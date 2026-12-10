@@ -43,7 +43,7 @@ type installBody struct {
 	Env     *string `json:"env"`
 }
 
-// catalogRoutes serves the built-in app catalog on this node: what can be installed (with
+// catalogRoutes serves the App store on this node: what can be installed (with
 // this node's GPUs and what's installed already), a preview, and the install itself.
 func (l *Local) catalogRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /apps/catalog", func(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +72,7 @@ func (l *Local) catalogRoutes(mux *http.ServeMux) {
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "hardware": hw, "installed": installed,
-			"stacks": names, "root": o.Root(), "store": l.storeStatus(o, stacks)})
+			"stacks": names, "root": o.Root(), "store": l.storeStatus(o, stacks), "source": l.storeGet.Status()})
 	})
 
 	render := func(r *http.Request) (installBody, *catalog.App, catalog.Result, docker.Owner, error) {

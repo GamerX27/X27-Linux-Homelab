@@ -262,12 +262,13 @@ went.
   per machine. A small **Advanced** row holds **Backups** (apps archived on a schedule or now,
   kept per app), **Images**, **Volumes & networks** and **Docker settings** (the Docker engine
   on or off), each on one machine at a time.
-- **App store:** the built-in apps as a grid of cards. Apps you have are marked **Installed**
+- **App store:** the store's apps as a grid of cards. Apps you have are marked **Installed**
   with a link to the app; when the store's version of an installed app changed, it gets an
   **Update** badge. With 2+ machines, an **Install on** picker sits in the page header.
   **Add your own app**, the first card, is the plain editor: write or paste your own
   `compose.yml` and pick the machine it goes on. See [Apps (compose stacks)](#apps-compose-stacks)
-  for what happens on install, and the paragraph on store updates below.
+  for what happens on install, and the paragraph on store updates below. A line under the grid
+  says where the machine's store came from and when it was checked, with **Check for updates**.
 - **Files:** your home folder and network shares, like a desktop file manager: list or grid
   view with image thumbnails, a sidebar with Home, the shares and folders you pin,
   click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows,
@@ -306,9 +307,22 @@ went.
   [Gravatar](https://gravatar.com): click your name (opens **Settings → Account**) and pick
   **Change…**. Only a hash of your email is stored.
 
+**The App store updates apart from the OS.** The apps live in this repo's [`store/`](store/)
+folder, not in the dashboard or the image. Every machine downloads the store from
+`git.xlabsx27.com` (GitHub if that's down) 20 seconds after the dashboard starts and every
+6 hours after that: the `main` branch on `:stable`, `testing` on `:testing`. So a new app or
+a fixed template is a push to `store/`, with no image build and no reboot. A download is only
+used after it passes the same check as the tests (every app loads and renders, and its
+`store.json` format is one this dashboard reads); otherwise the machine keeps the store it
+has and the App store page shows why. The image ships the store as it was at build time
+(`/usr/share/x27/store`), used until the first download and when downloads fail. Downloads are
+kept in `/var/lib/dashboard/store/` (`active/`, and `previous/` as a fallback). To follow a
+fork, set `DASHBOARD_STORE_URL` (an archive URL with `{branch}`) in a drop-in for
+`dashboard.service`. See [store/README.md](store/README.md) for adding an app.
+
 **Store updates reach installed apps.** An install saves its answers (ports, folders, GPU) and
-what the store wrote. When a newer dashboard changes an app's template, an app whose compose
-file you never edited is updated by itself the next time the dashboard starts: the old files
+what the store wrote. When the store changes an app's template, an app whose compose file you
+never edited is updated by itself as soon as the machine has the new store: the old files
 are backed up in the app's folder, your `.env` keeps its values (new keys are added), a running
 app is recreated, and the app page says what changed, with Undo. An app you edited isn't
 touched: it shows a **Store update** with a side-by-side view of your file and the store's, and
@@ -393,10 +407,11 @@ An app is a folder in `~/docker/<name>/` with a `compose.yml`, the same folders
 `docker-compose-update` uses. The Apps page also shows compose projects running from other
 places.
 
-- **App store:** pick one of the built-in apps (Jellyfin, Immich, Home Assistant, Paperless-ngx,
-  Vaultwarden, Nextcloud, the *arr apps and more) from a grid with icons and descriptions, choose the machine,
-  ports and folders (network shares are suggested), and install. Nothing is fetched from an outside
-  catalog: the apps live in `dashboard/internal/catalog/apps/`, one folder per app.
+- **App store:** pick an app (Jellyfin, Immich, Home Assistant, Paperless-ngx, Vaultwarden,
+  Nextcloud, Forgejo, the *arr apps and more) from a grid with icons and descriptions, choose the
+  machine, ports and folders (network shares are suggested), and install. The apps live in
+  [`store/apps/`](store/apps/), one folder per app, and machines download the store from this
+  repo (see above), so it changes without an OS update.
   - **Hardware acceleration:** the node's GPUs are detected the way
     [jellyfin-hw-transcoding.sh](https://github.com/serversathome/ServersatHome) does (render nodes
     under `/sys/class/drm`, the groups that own them, Docker's `nvidia` runtime). Jellyfin (the
@@ -406,6 +421,15 @@ places.
     CUDA on NVIDIA); turn on hardware transcoding in Immich's admin settings afterwards.
   - Ports that are already in use are refused before anything is written. Passwords the app needs
     are generated and kept in its `.env`.
+  - **Forgejo** is your own Git server (SQLite, no database to run; Git over SSH on its own
+    port, 2222 by default), in two versions: **Forgejo**, the newest release (17), and
+    **Forgejo LTS**, the long-term support release (15, fixes only, supported until July 2027).
+    The store moves each on to its next release. An LTS install can move up to the newest later,
+    not back. **Forgejo Runner** runs Actions for either: create a runner in Forgejo
+    (Site administration → Actions → Runners → Create new runner) and give the App store its
+    UUID and token. Jobs run in the runner's own Docker (a `docker:dind` container), so a
+    workflow can't reach the apps on the machine. The runner works with any Forgejo, not only
+    one installed here.
   - The **\*arr stack** installs qBittorrent, Prowlarr, FlareSolverr, Sonarr, Radarr, Bazarr and
     Seerr together, sharing one data folder in the TRaSH layout (`torrents/` and `media/`), so
     finished downloads are hardlinked instead of copied.

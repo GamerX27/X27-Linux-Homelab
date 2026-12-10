@@ -1,0 +1,55 @@
+# App store
+
+The apps in the dashboard's App store. This folder isn't part of the OS image build: every
+machine downloads it from this repo (the `main` branch on `:stable`, `testing` on `:testing`)
+20 seconds after the dashboard starts and every 6 hours after that. A push here reaches
+machines without a new image or a reboot. **Check for updates** on the App store page fetches it
+right away.
+
+Installed apps whose compose file wasn't edited are updated to a changed template by
+themselves (with a backup and Undo); edited ones get a side-by-side compare. So a change here
+lands on running apps: test it first (below), and push to `testing` before `main`.
+
+## Layout
+
+```
+store.json            {"format": 1}: the newest format the dashboard reads (see below)
+ICONS.md              where the icons come from
+apps/<id>/            one folder per app; <id> is lower-case letters, digits and -
+  app.json            name, category, description, website, the install dialog's options, notes
+  compose.yml         the compose template
+  icon.svg            the store card's icon
+  env                 optional: the stack's .env template
+  files/...           optional: starter files written into the stack folder before the first start
+```
+
+Templates are Go `text/template` with `[[ ]]` delimiters, so compose's own `${VAR}` and
+`$$` are left alone. They get `[[.Name]]` (the stack name, use it for `container_name`),
+`[[.UID]]`/`[[.GID]]`, `[[.TZ]]`, `[[.Opt.<id>]]` for each option, `[[.Secret.<id>]]` for
+secrets and `[[.GPU]]` (nil without one; `[[template "gpu" .]]` hands it to a service). Look at
+an existing app close to yours, and see `dashboard/internal/catalog/catalog.go` for every field.
+
+Option kinds: `port`, `folder`, `text` and `secret` (generated when left empty, unless
+`"required": true`). `"required": true` on a text or secret means the install dialog won't go on
+without it. Secrets are only kept in the app's `.env`.
+
+## Test a change
+
+```bash
+cd dashboard
+go test ./internal/catalog/ ./internal/storefetch/ ./internal/storesync/
+```
+
+Every app has to load, render with its defaults (and with each GPU it supports) and give a
+valid compose file (`docker compose config`, when Docker is installed). The `store` workflow
+runs the same on GitHub. A machine runs the same load and render check on each download, and
+keeps the store it has when the check fails.
+
+## Format
+
+`store.json`'s `format` is the newest store format a dashboard has to understand. A dashboard
+turns down a store with a higher format and keeps its current one, so: when an app needs
+something a released dashboard doesn't read yet (a new `app.json` field, a new option kind),
+add it to the dashboard, raise `catalog.Format` there and `format` here, and push the store
+change only after the OS images with that dashboard are out. Dashboards also reject unknown
+`app.json` fields, which is what makes this safe.

@@ -19,6 +19,8 @@ stages:
       - type: containerfile
         snippets:
           - COPY dashboard /src
+          # The App store, for the catalog tests (found by walking up from /src).
+          - COPY store /store
           - |
             RUN set -eu \
                 && dnf5 -y install --setopt=install_weak_deps=False golang pam-devel \

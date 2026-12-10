@@ -1,12 +1,16 @@
-// Package catalog is the built-in app catalog: curated apps (Jellyfin, Immich, …) with an
-// icon, a description and a compose template, installed from the Apps page without
-// writing compose files by hand. Everything is embedded in the binary.
+// Package catalog is the App store: curated apps (Jellyfin, Immich, Forgejo) with an icon,
+// a description and a compose template, installed from the dashboard without writing
+// compose files by hand.
 //
-// Each app is a folder under apps/: app.json (what the install dialog shows and asks),
-// compose.yml, optionally env (the stack's .env) and files/… (starter files put in the
-// stack folder before the first start, e.g. Jellyfin's encoding.xml). Templates use
-// text/template with [[ ]] delimiters, so compose's own ${VAR} is left alone; see Data
-// for what they get.
+// The store isn't part of the dashboard binary. It's the store/ folder of the repo: the OS
+// image ships a copy (/usr/share/x27/store), and internal/storefetch downloads newer ones,
+// so apps can change without an OS update. Use swaps in another copy while running.
+//
+// A store is store.json ({"format": N}) and a folder per app under apps/: app.json (what
+// the install dialog shows and asks), compose.yml, icon.svg, optionally env (the stack's
+// .env) and files/... (starter files put in the stack folder before the first start, e.g.
+// Jellyfin's encoding.xml). Templates use text/template with [[ ]] delimiters, so
+// compose's own ${VAR} is left alone; see Data for what they get.
 package catalog
 
 import (
@@ -14,25 +18,24 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"math/big"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"text/template"
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/hardware"
 )
-
-//go:embed apps
-var appsFS embed.FS
 
 // Option is one thing the install dialog asks.
 type Option struct {
@@ -43,6 +46,7 @@ type Option struct {
 	Help     string `json:"help,omitempty"`
 	Proto    string `json:"proto,omitempty"`    // port: tcp (default), udp or both
 	Advanced bool   `json:"advanced,omitempty"` // folded away in the dialog
+	Required bool   `json:"required,omitempty"` // text, secret: must be filled in (a secret isn't generated)
 	Link     bool   `json:"link,omitempty"`     // port: a web UI, linked after installing
 }
 
@@ -61,7 +65,7 @@ type GPUUse struct {
 type App struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
-	Icon        string   `json:"icon"` // web/appicons/<id>.svg
+	Icon        string   `json:"icon"` // <id>.svg, served from the store as /appicons/<id>.svg
 	Category    string   `json:"category"`
 	Description string   `json:"description"`
 	Website     string   `json:"website"`
@@ -133,16 +137,6 @@ var (
 	secretRe = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
 )
 
-var apps = mustLoad()
-
-func mustLoad() []*App {
-	list, err := load(appsFS)
-	if err != nil {
-		panic("catalog: " + err.Error())
-	}
-	return list
-}
-
 func tmpl(name, text string) (*template.Template, error) {
 	return template.New(name).Delims("[[", "]]").Option("missingkey=error").Parse(shared + text)
 }
@@ -173,7 +167,27 @@ const shared = `[[define "dri"]]
 [[- if .GPU]][[if eq .GPU.Vendor "nvidia"]][[template "nvidia" .]][[else]][[template "dri" .]][[end]][[end]]
 [[- end]]`
 
+// Format is the newest store format this dashboard understands. A store that needs a newer
+// dashboard (new app.json fields, new option kinds) says so with a higher format, and is
+// turned down instead of half understood.
+const Format = 1
+
+type storeFile struct {
+	Format int `json:"format"`
+}
+
 func load(fsys fs.FS) ([]*App, error) {
+	b, err := fs.ReadFile(fsys, "store.json")
+	if err != nil {
+		return nil, fmt.Errorf("not an App store (no store.json): %w", err)
+	}
+	var sf storeFile
+	if err := json.Unmarshal(b, &sf); err != nil {
+		return nil, fmt.Errorf("store.json: %w", err)
+	}
+	if sf.Format < 1 || sf.Format > Format {
+		return nil, fmt.Errorf("the store has format %d and this dashboard reads up to %d: update the OS to get its apps", sf.Format, Format)
+	}
 	entries, err := fs.ReadDir(fsys, "apps")
 	if err != nil {
 		return nil, err
@@ -203,6 +217,9 @@ func load(fsys fs.FS) ([]*App, error) {
 			if !slices.Contains([]string{"port", "folder", "text", "secret"}, o.Kind) {
 				return nil, fmt.Errorf("%s: option %s has kind %q", dir, o.ID, o.Kind)
 			}
+		}
+		if st, err := fs.Stat(fsys, dir+"/icon.svg"); err != nil || st.IsDir() {
+			return nil, fmt.Errorf("%s: no icon.svg", dir)
 		}
 		c, err := fs.ReadFile(fsys, dir+"/compose.yml")
 		if err != nil {
@@ -258,11 +275,154 @@ func load(fsys fs.FS) ([]*App, error) {
 	return list, nil
 }
 
+// Info says which copy of the store is in use.
+type Info struct {
+	From    string `json:"from"` // "download" or "built-in" (the copy in the OS image)
+	Dir     string `json:"-"`
+	Version string `json:"version"` // a hash of the store's files
+	Apps    int    `json:"apps"`
+}
+
+var (
+	mu      sync.RWMutex
+	apps    []*App
+	current Info
+	loaded  bool
+)
+
+// Check loads the store in dir and renders every app with its defaults, without using it.
+func Check(dir string) ([]*App, error) {
+	list, err := load(os.DirFS(dir))
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, errors.New("the store has no apps")
+	}
+	for _, a := range list {
+		opts := map[string]string{}
+		for _, o := range a.Options {
+			if o.Required && o.Default == "" {
+				opts[o.ID] = "x27check1"
+			}
+		}
+		if _, err := a.Render(Install{Name: a.ID, Options: opts}, 1000, 1000, "Etc/UTC", hardware.Info{}); err != nil {
+			return nil, fmt.Errorf("%s doesn't render: %w", a.ID, err)
+		}
+	}
+	return list, nil
+}
+
+// Use checks the store in dir and makes it the one in use. from is "download" or "built-in".
+func Use(dir, from string) error {
+	list, err := Check(dir)
+	if err != nil {
+		return err
+	}
+	version, err := TreeHash(dir)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	apps, current, loaded = list, Info{From: from, Dir: dir, Version: version, Apps: len(list)}, true
+	mu.Unlock()
+	return nil
+}
+
+// SeedDir is the store copy that comes with the OS image: $DASHBOARD_STORE_SEED, else
+// /usr/share/x27/store, else (development and tests) the repo's store/ folder found by
+// walking up from the working directory.
+func SeedDir() string {
+	if d := os.Getenv("DASHBOARD_STORE_SEED"); d != "" {
+		return d
+	}
+	if _, err := os.Stat("/usr/share/x27/store/store.json"); err == nil {
+		return "/usr/share/x27/store"
+	}
+	if wd, err := os.Getwd(); err == nil {
+		for d := wd; ; d = filepath.Dir(d) {
+			if _, err := os.Stat(filepath.Join(d, "store", "store.json")); err == nil {
+				return filepath.Join(d, "store")
+			}
+			if filepath.Dir(d) == d {
+				break
+			}
+		}
+	}
+	return "/usr/share/x27/store"
+}
+
+// ensure loads the built-in store the first time the catalog is used without Use.
+func ensure() {
+	mu.RLock()
+	ok := loaded
+	mu.RUnlock()
+	if ok {
+		return
+	}
+	if err := Use(SeedDir(), "built-in"); err != nil {
+		mu.Lock()
+		if !loaded {
+			loaded, current = true, Info{From: "built-in", Dir: SeedDir()}
+		}
+		mu.Unlock()
+	}
+}
+
+// Current says which store is in use.
+func Current() Info {
+	ensure()
+	mu.RLock()
+	defer mu.RUnlock()
+	return current
+}
+
+// IconFile is the path of an app's icon in the store in use ("" when there's no such app).
+func IconFile(id string) string {
+	if _, ok := Get(id); !ok {
+		return ""
+	}
+	mu.RLock()
+	defer mu.RUnlock()
+	return filepath.Join(current.Dir, "apps", id, "icon.svg")
+}
+
+// TreeHash is a short hash of every file under dir (paths and contents), to tell copies of
+// the store apart.
+func TreeHash(dir string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, p)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%s\x00%d\x00", filepath.ToSlash(rel), len(b))
+		h.Write(b)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12], nil
+}
+
 // List returns every app, by name.
-func List() []*App { return apps }
+func List() []*App {
+	ensure()
+	mu.RLock()
+	defer mu.RUnlock()
+	return apps
+}
 
 func Get(id string) (*App, bool) {
-	for _, a := range apps {
+	for _, a := range List() {
 		if a.ID == id {
 			return a, true
 		}
@@ -330,10 +490,16 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 				res.Dirs = append(res.Dirs, strings.TrimPrefix(v, "./"))
 			}
 		case "text":
+			if o.Required && v == "" {
+				return Result{}, fmt.Errorf("%s: fill this in", o.Label)
+			}
 			if !textRe.MatchString(v) {
 				return Result{}, fmt.Errorf("%s: use letters, digits and . _ @ + : / - only", o.Label)
 			}
 		case "secret":
+			if o.Required && v == "" {
+				return Result{}, fmt.Errorf("%s: fill this in", o.Label)
+			}
 			if v == "" {
 				v = randomSecret(32)
 			} else if !secretRe.MatchString(v) {

@@ -1,11 +1,11 @@
-import { h, clear, icon, modal, codeArea, segmented, errorNotice, loadingCard, progressBar, bytes } from '../ui.js';
+import { h, clear, icon, modal, codeArea, segmented, errorNotice, loadingCard, progressBar, bytes, ago } from '../ui.js';
 import * as api from '../api.js';
 import { stackJobLine, openStackEditor } from './stackeditor.js';
 import { appURL } from './apps.js';
 import { portHost } from './docker.js';
 import { pickFolder } from './folderpicker.js';
 
-// The App store: the built-in catalog (internal/catalog) as a grid of cards, for one machine at
+// The App store (internal/catalog, downloaded by internal/storefetch) as a grid of cards, for one machine at
 // a time, since each machine says which GPUs it has and what's installed there already. The
 // first card is for your own compose file; installed apps link to their app page.
 // #/store?node=<id>&q=<text>&cat=<category>
@@ -23,6 +23,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
   const cats = h('div');
   const hw = h('div');
   const grid = h('div.catalog-grid');
+  const source = h('div.catalog-source');
 
   function keepAddress() {
     const q = new URLSearchParams();
@@ -59,7 +60,35 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
         : e));
       return;
     }
-    drawCats(); drawHW(); drawGrid();
+    drawCats(); drawHW(); drawGrid(); drawSource(data.source);
+  }
+
+  // Where this machine's store comes from: it updates by itself, apart from the OS.
+  function drawSource(st, checking = false) {
+    if (!st) { clear(source); return; }
+    const where = node()?.name || 'this machine';
+    const when = (t) => (Date.now() / 1000 - t < 60 ? 'just now' : ago(t));
+    const from = st.from === 'download'
+      ? `App store downloaded ${when(st.updated)}${st.commit ? ` (version ${st.commit.slice(0, 7)})` : ''}`
+      : 'Using the App store that came with the OS';
+    const checked = st.checked ? `, checked ${when(st.checked)}` : '';
+    const btn = h('button.btn.small', { type: 'button', disabled: checking || st.checking, onclick: async () => {
+      drawSource(st, true);
+      const want = nodeId;
+      try {
+        const r = await api.node(want).post('/apps/store/check', {});
+        if (stopped || want !== nodeId) return;
+        if (r.changed) { load(); return; }
+        drawSource(r.store);
+      } catch (e) {
+        if (stopped || want !== nodeId) return;
+        drawSource({ ...st, error: e.message });
+      }
+    } }, icon('refresh', 13), checking || st.checking ? 'Checking' : 'Check for updates');
+    clear(source,
+      h('span.faint', `${from}${checked}. Apps update on ${where} by themselves, without an OS update.`),
+      st.error ? h('span.status.warn', { title: st.error }, 'Last check failed: ', st.error) : null,
+      btn);
   }
 
   function drawCats() {
@@ -142,7 +171,8 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     h('div.stack',
       hw,
       h('div.row.apps-tools', filter, cats),
-      grid));
+      grid,
+      source));
   drawNodes();
   load();
 
@@ -196,9 +226,10 @@ async function openInstall(a, n, nodeApi, data) {
       return h('div.field.catalog-folder', h('label', { for: `opt-${a.id}-${o.id}` }, o.label),
         h('div.input-row', (input.id = `opt-${a.id}-${o.id}`, input), browse), o.help ? h('span.faint.field-help', o.help) : null);
     } else if (o.kind === 'secret') {
-      input = h('input', { type: 'password', placeholder: 'Generated if left empty', autocomplete: 'new-password' });
+      input = h('input', { type: 'password', placeholder: o.required ? 'Paste it here' : 'Generated if left empty',
+        autocomplete: 'new-password', required: !!o.required });
     } else {
-      input = h('input', { type: 'text', value: o.default || '', spellcheck: false });
+      input = h('input', { type: 'text', value: o.default || '', spellcheck: false, autocapitalize: 'off', required: !!o.required });
     }
     inputs[o.id] = input;
     input.addEventListener('input', () => staleCompose());
