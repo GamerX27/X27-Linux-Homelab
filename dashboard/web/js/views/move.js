@@ -19,7 +19,7 @@ export async function moveStackDialog({ node, stack, onStarted }) {
   if (online.length) target.value = online[0].id;
   const del = h('input', { type: 'checkbox' });
   const delLabel = h('span');
-  const report = h('div.move-report', h('div.faint', 'Checking…'));
+  const report = h('div.move-report', h('div.faint', 'Checking'));
   const err = h('div.error-text');
   let check = null, gen = 0;
   const moveBtn = { label: 'Move', class: 'primary', onclick: start };
@@ -30,7 +30,7 @@ export async function moveStackDialog({ node, stack, onStarted }) {
     setMoveEnabled(false);
     const toName = nodes.find((n) => n.id === target.value)?.name || '';
     delLabel.textContent = `Delete it and its data from ${node.name} once it runs on ${toName}`;
-    clear(report, h('div.faint', 'Checking both nodes…'));
+    clear(report, h('div.faint', 'Checking both machines'));
     try {
       const c = await mainApi.post('/api/move/check', { from: node.id, stack, to: target.value });
       if (my !== gen) return;
@@ -66,7 +66,7 @@ export async function moveStackDialog({ node, stack, onStarted }) {
   }
 
   target.addEventListener('change', runCheck);
-  const shown = modal(`Move ${stack} to another node`, h('div.stack',
+  const shown = modal(`Move ${stack} to another machine`, h('div.stack',
     h('label.field', 'Move to', target), report,
     h('label.check-row', del, delLabel), err), [{ label: 'Cancel', value: null }, moveBtn]);
   runCheck();

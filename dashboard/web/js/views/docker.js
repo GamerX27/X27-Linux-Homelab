@@ -6,6 +6,7 @@ import { backupNow } from './backup.js';
 import { logView, guessLevel } from '../lineview.js';
 import { moveStackDialog, showMove, runningMoves } from './move.js';
 import { featureCards } from './features.js';
+import { storeBadge, storeCard } from './storesync.js';
 
 const PROJECT = 'com.docker.compose.project';
 
@@ -35,6 +36,15 @@ export function portHost(node) {
   if (!node.address) return null; // not known yet: show ports without links
   const m = node.address.match(/^\[([^\]]+)\]/);
   return m ? `[${m[1]}]` : node.address.replace(/:\d+$/, '');
+}
+
+// The web page an app serves: its lowest published TCP port, or null.
+export function webLink(ports, host) {
+  const p = (ports || []).filter((x) => x.Type === 'tcp' && x.PublicPort && x.IP !== '127.0.0.1' && x.IP !== '::1')
+    .sort((a, b) => a.PublicPort - b.PublicPort)[0];
+  if (!p || !host) return null;
+  const scheme = [443, 8443, 9443].includes(p.PrivatePort) ? 'https' : 'http';
+  return `${scheme}://${host}:${p.PublicPort}`;
 }
 
 // Published ports as links (tcp) or plain text (udp); one entry per host port.
@@ -79,8 +89,8 @@ export function jobLine(j) {
   const done = j.updated + j.failed;
   const total = done + (j.current ? 1 : 0) + (j.pending?.length || 0);
   const step = PHASE[j.phase] || 'updating';
-  if (!j.current) return `Updating · ${step}…`;
-  return `Updating ${j.current} · ${step}…${total > 1 ? ` (${done + 1} of ${total})` : ''}`;
+  if (!j.current) return `Updating · ${step}`;
+  return `Updating ${j.current} · ${step}${total > 1 ? ` (${done + 1} of ${total})` : ''}`;
 }
 
 // How a finished job ended, in a few words.
@@ -97,17 +107,15 @@ export function showUpdateLog(api, title = 'Update log') {
   });
 }
 
-// One node's stacks on the Docker page, which lists every node. view: { filter (a shared filter
-// input), onlyUpdates () → bool,
-// onCount (shown, total) }. Compact: the update strip shows only when there's something to act
-// on, in one line, and the "new stacks go in" hint is left out.
-export const renderNodeApps = (el, ctx) => renderDocker(el, { ...ctx, compact: true }, 'Apps');
 export const renderDockerImages = (el, ctx) => renderDocker(el, ctx, 'Images');
 export const renderDockerVolumes = (el, ctx) => renderDocker(el, ctx, 'Volumes');
+// One app's page (#/app/<node>/<name>): its header and actions, containers and logs.
+// stack is the compose project's name, or '_other' for the containers outside compose.
+export const renderAppPage = (el, ctx) => renderDocker(el, ctx, 'App');
 
-function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compact }, section) {
+function renderDocker(el, { api, node, getNode, refreshNodes, tools, stack: only, menuButton }, section) {
   let timer, stopped = false;
-  let watching = null, dismissed = null; // job IDs: the one to toast when it ends, the hidden result
+  let watching = null; // the update job to toast when it ends
   const stackWatch = new Set(); // stack job IDs started here, toasted when they end
   const stackDismissed = new Set(); // stack job IDs whose result was dismissed
   const pendingCt = new Map(); // container ID → what is being done to it ("Stopping")
@@ -116,21 +124,14 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   const moveLine = (m) => {
     const where = m.from === node.id ? `Moving to ${m.toName}` : `Moving in from ${m.fromName}`;
     if (m.phase === 'copying') return `${where} · ${m.total ? Math.min(99, Math.round(m.done / m.total * 100)) : 0}%`;
-    return `${where} · ${{ starting: 'starting', verifying: 'checking', finishing: 'finishing' }[m.phase] || m.phase}…`;
+    return `${where} · ${{ starting: 'starting', verifying: 'checking', finishing: 'finishing' }[m.phase] || m.phase}`;
   };
-  const expanded = new Map(); // group key → open? (only once the user toggled it)
   const body = h('div.stack');
-  const filter = view?.filter || h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
-  const onFilter = () => { if (data.containers) draw(); };
-  if (view?.filter) view.filter.addEventListener('input', onFilter);
-  const newStackBtn = h('a.btn.primary', { href: `#/docker/install?node=${encodeURIComponent(node?.id || 'local')}` }, icon('plus', 15), 'Install app');
-  const customBtn = h('button.btn', { onclick: () => openStackEditor({ api, root: data.stacks?.root || '~/docker', onDone: onSaved }),
-    title: 'Write or paste your own compose.yml' }, 'Custom compose…');
+  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter', 'aria-label': 'Filter', oninput: () => draw() });
   const refreshBtn = h('button.btn', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
-  const toolEls = [view?.filter ? null : filter, refreshBtn, section === 'Apps' ? customBtn : null, section === 'Apps' ? newStackBtn : null];
-  // On the Docker page the page has the filter, Compose and Install app, and each node
-  // refreshes on its own.
-  if (compact) clear(el, body);
+  const toolEls = [filter, refreshBtn];
+  const logsHolder = h('div'); // the app page's logs, made once so they keep their place
+  if (section === 'App') clear(el, h('div.stack.app-page', body, logsHolder));
   else if (tools) { clear(tools, toolEls); clear(el, body); }
   else clear(el, h('div.stack', h('div.row', h('span.spacer'), toolEls), body));
 
@@ -138,7 +139,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     clearTimeout(timer);
     const sec = section;
     try {
-      if (sec === 'Apps') {
+      if (sec === 'App') {
         const [stacks, containers, updates, moves] = await Promise.all([
           api.get('/docker/stacks'), api.get('/docker/containers'), api.get('/docker/updates'), runningMoves()]);
         Object.assign(data, { stacks, containers, updates, moves });
@@ -171,12 +172,12 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     schedule();
   }
 
-  // Refresh Apps every 5 s (2 s while an update runs, 3 s while a check runs), but not
+  // Refresh the app page every 5 s (2 s while an update runs, 3 s while a check runs), but not
   // under an open menu or dialog.
   function schedule() {
     clearTimeout(timer);
     if (stopped) return;
-    if (section !== 'Apps') return;
+    if (section !== 'App') return;
     timer = setTimeout(() => {
       if (menuOpen() || modalOpen()) schedule();
       else load();
@@ -194,19 +195,18 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   let host = portHost(node);
   function draw() {
     host = portHost(getNode?.() || node);
-    if (section === 'Apps') drawApps();
+    if (section === 'App') drawApp();
     else if (section === 'Images') drawImages();
     else drawVolumes();
   }
 
-  // ---- Apps: stacks with their containers, and image updates --------------------------
+  // ---- One app: its actions, containers and logs ------------------------------------------
 
   const stackJobs = () => data.stacks?.jobs || [];
   const stackJob = (name) => stackJobs().find((j) => j.stack === name);
 
   function watchStack(job) {
     stackWatch.add(job.id);
-    expanded.delete('s:' + job.stack); // let it open while it runs
     if (data.stacks) data.stacks.jobs = [...stackJobs().filter((j) => j.stack !== job.stack), job];
     if (!menuOpen() && !modalOpen()) draw();
   }
@@ -240,74 +240,37 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   // Starts an update job; its progress then shows in the strip and on the rows.
   async function startUpdate(btn, path, body) {
     const r = await busy(btn, () => api.post(path, body), '');
-    if (r?.job) { watching = r.job.id; toast('Update started. Progress shows above.'); }
+    if (r?.job) { watching = r.job.id; toast('Update started.'); }
     load();
   }
 
-  // pending: [{ label, names }] per stack / standalone group with containers to update.
-  function updateStrip(pending) {
-    const u = data.updates || {};
-    const job = u.job, running = jobRunning(job);
-    const avail = (u.images || []).filter((i) => i.state === 'update');
-    const summary = pending.map((p) => `${p.label} (${p.names.join(', ')})`).join('; ');
-    const check = h('button.btn.small', { disabled: u.checking || running, onclick: () =>
-      busy(check, () => api.post('/docker/updates/check'), '').then(() => setTimeout(load, 1000)) },
-      icon('refresh', 14), u.checking ? 'Checking…' : 'Check now');
-    const all = avail.length && !running ? h('button.btn.small.primary', { onclick: async () => {
-      const list = h('ul', { style: { margin: '8px 0', paddingLeft: '20px' } },
-        pending.map((p) => h('li', h('strong', p.label), ': ', p.names.join(', '))));
-      const msg = h('span', 'Pull the newer images and recreate these containers, one pass per stack? Containers that depend on them may restart too. Data is kept.', list);
-      if (!await confirmAction('Update all', msg, 'Update all', false)) return;
-      startUpdate(all, '/docker/updates/apply-all');
-    } }, `Update all (${avail.length})`) : null;
-    const logBtn = job ? h('button.btn.small.ghost', { onclick: () => showUpdateLog(api) }, 'Log') : null;
-    const status = running ? h('span.status.warn.job-status', h('span.spinner.small', { 'aria-hidden': 'true' }), jobLine(job))
-      : u.checking ? h('span.status.idle', 'Checking registries…')
-      : !u.checkedAt ? h('span.status.idle', 'Images not checked yet')
-      : avail.length ? h('span.status.warn', { title: summary }, `${avail.length} image update${avail.length > 1 ? 's' : ''} available`)
-      : h('span.status.good', 'All images up to date');
-    const checked = u.checkedAt ? when(u.checkedAt).replace(/^.*\((.*)\)$/, '$1') : '';
-    const strip = h('div.update-strip', { class: running ? 'running' : '', role: 'status' }, status,
-      !compact && !running && !u.checking && pending.length ? h('span.muted.update-list', { title: summary }, pending.map((p) => `${p.label}: ${shortList(p.names)}`).join(' · ')) : null,
-      !compact && !running && checked ? h('span.faint', `· checked ${checked}`) : null,
-      u.error ? h('span.faint', `· ${u.error}`) : null, h('span.spacer'), running ? logBtn : null, check, all);
-    // The last run's result, until dismissed.
-    const last = job && !running && job.id !== dismissed ? h('div.notice.update-result', { class: job.phase === 'failed' ? 'failed' : 'done' },
-      h('span', { class: `status ${job.phase === 'failed' ? 'crit' : 'good'}` },
-        job.phase === 'failed' ? `Last update failed: ${jobSummary(job)}` : `Last update finished: ${jobSummary(job)}`),
-      h('span.faint', `· ${when(job.finishedAt).replace(/^.*\((.*)\)$/, '$1')}`),
-      h('span.spacer'), logBtn,
-      h('button.btn.small.ghost', { 'aria-label': 'Dismiss', title: 'Dismiss', onclick: () => { dismissed = job.id; draw(); } }, icon('x', 14))) : null;
-    return [strip, last];
-  }
-
-  function drawApps() {
+  function drawApp() {
     const stacks = data.stacks?.stacks || [];
     const cs = data.containers || [];
     const upd = new Map((data.updates?.images || []).map((i) => [i.image, i.state]));
     const known = new Set(stacks.map((s) => s.name));
-    const groups = stacks.map((s) => ({ key: 's:' + s.name, stack: s, containers: cs.filter((c) => c.Labels?.[PROJECT] === s.name) }));
-    const standalone = cs.filter((c) => !known.has(c.Labels?.[PROJECT] || ''));
-    if (standalone.length) groups.push({ key: 'standalone', containers: standalone });
-
-    const pending = groups
-      .map((g) => ({ label: g.stack?.name || 'standalone', names: outdated(g.containers, upd) }))
-      .filter((p) => p.names.length);
-    const visible = groups.filter((g) => match(g.stack?.name, g.stack?.dir, ...g.containers.map(cname), ...g.containers.map((c) => c.Image))
-      && (!view?.onlyUpdates?.() || outdated(g.containers, upd).length));
-    view?.onCount?.(visible.length, groups.length);
-    const u = data.updates || {};
-    const strip = !compact || jobRunning(u.job) || u.checking || u.error || pending.length || (u.job && u.job.id !== dismissed && u.job.phase === 'failed');
-    clear(body,
-      strip ? updateStrip(pending) : null,
-      visible.length ? h('div.apps', visible.map((g) => groupEl(g, upd)))
-        : h('div.card.empty', stacks.length || cs.length
-          ? 'Nothing matches the filter.'
-          : compact ? 'No stacks on this node yet. Use Custom compose… or Install app above.'
-            : ['No apps yet. ', h('button.btn.small.primary', { onclick: () => newStackBtn.click() }, 'Create a stack')]),
-      compact ? null : h('div.faint.hint', 'New stacks go in ', h('span.mono', data.stacks?.root || '~/docker'), '/<name>/compose.yml'));
+    const s = stacks.find((x) => x.name === only);
+    const g = only === '_other'
+      ? { key: 'standalone', containers: cs.filter((c) => !known.has(c.Labels?.[PROJECT] || '')) }
+      : s ? { key: 's:' + s.name, stack: s, containers: cs.filter((c) => c.Labels?.[PROJECT] === s.name) } : null;
+    if (!g || (!g.stack && !g.containers.length)) {
+      clear(body, h('div.page-head', h('div.row', menuButton?.(), h('div', backLink(), h('h1', only === '_other' ? 'Other containers' : only)))),
+        h('div.card.empty', only === '_other' ? `${node.name} has no containers outside compose.` : `There's no app called ${only} on ${node.name} anymore.`,
+          ' ', h('a.btn.small', { href: '#/apps' }, 'All apps')));
+      clear(logsHolder);
+      return;
+    }
+    clear(body, groupEl(g, upd));
+    if (g.stack && g.stack.total && !logsHolder.firstChild) {
+      const lg = buildLogs(`/docker/stacks/${encodeURIComponent(g.stack.name)}/logs`, { file: g.stack.name, containers: g.containers.map(cname), tall: true });
+      clear(logsHolder, h('div.card', h('h2', 'Logs'), lg.el));
+      stopLogs = lg.view.stop;
+    }
   }
+  let stopLogs = null;
+  const backLink = () => h('a.back-link', { href: '#/apps' }, icon('chevron-left', 14), 'Apps');
 
+  // The app page's content for one group: a stack, or the containers outside compose.
   function groupEl(g, upd) {
     const s = g.stack;
     const job = data.updates?.job, jr = jobRunning(job);
@@ -319,20 +282,20 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     const running = g.containers.filter((c) => c.State === 'running').length;
     const active = g.containers.filter(ctActive).length;
     const total = s ? s.total : g.containers.length;
-    const troubled = total > 0 && running < total || g.containers.some(ctTrouble);
     const sj = key ? stackJob(key) : null;
     const working = stackJobRunning(sj);
     // A failed action, or one that left a container unwell, stays on the row until dismissed.
     const result = sj && !working && (sj.phase === 'failed' || sj.warning) && !stackDismissed.has(sj.id) ? sj : null;
-    const open = expanded.has(g.key) ? expanded.get(g.key) : (!s || troubled || updates > 0 || working || !!result);
-    const toggle = () => { expanded.set(g.key, !open); draw(); };
 
     let title, sub, status, actions = [];
+    const pageBtns = []; // the app page shows the everyday actions as buttons
     if (s) {
       title = s.name;
       sub = s.file || s.dir || '';
-      const cls = !total ? 'idle' : running === total ? 'good' : running ? 'warn' : 'crit';
-      status = h('span.status', { class: cls }, !total ? 'Not started' : `${running}/${total} running`);
+      const bad = g.containers.map(ctTrouble).find(Boolean);
+      const cls = bad ? 'crit' : !total ? 'idle' : running === total ? 'good' : running ? 'warn' : 'idle';
+      status = h('span.status', { class: cls }, bad ? `Problem · ${bad}` : !total ? 'Not started'
+        : running === total ? 'Running' : running ? `${running} of ${total} running` : 'Stopped');
       const act = (action, opts = {}) => async () => {
         const label = STACK_ACTION[action].label;
         if (opts.confirm && !await confirmAction(`${label}: ${s.name}`, opts.confirm, label, !!opts.danger)) return;
@@ -354,53 +317,65 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
       } else if (active === 0 && s.filesExist) {
         primary = h('button.btn.small', { class: result || !total ? 'primary' : '', onclick: act('start') }, 'Start');
       }
+      if (!working && !updating && !queued && active > 0) {
+        const b = (label, fn) => h('button.btn', { disabled: !!busyWhy, title: busyWhy || '', onclick: fn }, label);
+        pageBtns.push(b('Restart', act('restart')), b('Stop', act('stop')));
+      }
       actions = [primary, menu([
         { label: 'Start', onclick: act('start'), hidden: active > 0 || !s.filesExist, disabled: busyWhy },
         { label: 'Start all', onclick: act('start'), hidden: active === 0 || active >= total || !s.filesExist, disabled: busyWhy },
         { label: 'Stop', onclick: act('stop'), hidden: active === 0, disabled: busyWhy },
         { label: 'Restart', onclick: act('restart'), hidden: active === 0, disabled: busyWhy },
-        { label: 'Pull & recreate all…', hidden: !s.filesExist, disabled: busyWhy, onclick: act('recreate', {
+        { label: 'Pull & recreate all', hidden: !s.filesExist, disabled: busyWhy, onclick: act('recreate', {
           confirm: `Pull the newest images for every service in ${s.name} and recreate all its containers? Data in volumes and bind mounts is kept.` }) },
         { sep: true },
-        { label: 'Logs (all containers)', hidden: !total, onclick: () => showStackLogs(s.name, g.containers.map(cname)) },
         { label: 'Last action\'s log', hidden: !sj, onclick: () => showStackLog(api, s.name) },
-        { label: 'Edit compose file…', hidden: !s.inRoot, onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
         { sep: true },
         { label: 'Back up now', hidden: !s.inRoot, disabled: busyWhy, onclick: () => backupNow(api, [s.name], running > 0) },
-        { label: 'Move to another node…', hidden: !s.inRoot || !!s.movedTo, disabled: busyWhy,
+        { label: 'Move to another machine', hidden: !s.inRoot || !!s.movedTo, disabled: busyWhy,
           onclick: () => moveStackDialog({ node, stack: s.name, onStarted: () => load() }) },
         { sep: true },
-        { label: 'Remove…', danger: true, hidden: !total && !s.inRoot, disabled: busyWhy, onclick: () => removeStack(s) },
+        { label: 'Remove', danger: true, hidden: !total && !s.inRoot, disabled: busyWhy, onclick: () => removeStack(s) },
       ], `Actions for ${s.name}`)];
     } else {
-      title = 'Standalone containers';
+      title = 'Other containers';
       sub = 'started with docker run';
-      status = h('span.status', { class: running === total ? 'good' : running ? 'warn' : 'idle' }, `${running}/${total} running`);
+      status = h('span.status', { class: running === total ? 'good' : running ? 'warn' : 'idle' },
+        running === total ? 'Running' : running ? `${running} of ${total} running` : 'Stopped');
     }
 
-    const head = h('div.app-head', { onclick: (e) => { if (!e.target.closest('button, a')) toggle(); } },
-      h('button.chev', { class: open ? 'open' : '', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${title}`, onclick: toggle }, icon('chevron-right', 16)),
-      h('div.app-title',
-        h('div.row', { style: { gap: '8px' } },
-          s?.app ? h('img.app-row-icon', { src: `appicons/${encodeURIComponent(s.app)}.svg`, alt: '', width: 18, height: 18, onerror: (e) => e.target.remove() }) : null,
-          h('strong', title),
-          working ? h('span.badge.updating', { title: sj.lastLine || '' }, h('span.spinner.small', { 'aria-hidden': 'true' }), stackJobLine(sj))
-          : updating ? h('span.badge.updating', { title: jobLine(job) }, h('span.spinner.small', { 'aria-hidden': 'true' }), `Updating · ${PHASE[job.phase] || 'working'}…`)
-          : queued ? h('span.badge', { title: 'Updates after what is updating now' }, 'Queued')
-          : updates ? h('span.badge.update', { title: `Updates for ${names.join(', ')}` }, `${updates > 1 ? 'Updates' : 'Update'}: ${shortList(names)}`) : null,
-          s && !s.filesExist ? h('span.badge', 'managed elsewhere') : s && !s.inRoot ? h('span.badge', 'outside ~/docker') : null,
-          s?.movedTo ? h('span.badge.warn', { title: `This copy was moved to ${s.movedTo} and left stopped. Remove it once the new one works.` }, `moved to ${s.movedTo}`) : null,
-          s && moveOf(s.name) ? h('button.badge.updating.badge-btn', { title: 'Show the move', onclick: () => showMove(moveOf(s.name).id).then(() => load()) },
-            h('span.spinner.small', { 'aria-hidden': 'true' }), moveLine(moveOf(s.name))) : null),
-        working && sj.lastLine ? h('div.sub.mono.job-line', { title: sj.lastLine }, sj.lastLine) : h('div.sub.mono', sub)),
-      h('div.app-status', status),
-      h('div.app-ports', portLinks(s ? s.ports : [], host)),
-      h('div.app-actions', actions));
-    return h('div.app-group', { class: `${open ? 'open' : ''}${updating || working ? ' updating' : ''}` }, head,
-      open ? h('div.app-body', result ? resultEl(result, g.containers) : null, g.containers.length
-        ? g.containers.sort((a, b) => cname(a).localeCompare(cname(b))).map((c) => containerEl(c, upd, updating))
-        : h('div.faint', { style: { padding: '10px 14px' } }, working ? `${stackJobLine(sj)} Its containers show up here once they are created.`
-          : 'No containers. Start the stack to create them.')) : null);
+    const badges = [
+      working ? h('span.badge.updating', { title: sj.lastLine || '' }, h('span.spinner.small', { 'aria-hidden': 'true' }), stackJobLine(sj))
+      : updating ? h('span.badge.updating', { title: jobLine(job) }, h('span.spinner.small', { 'aria-hidden': 'true' }), `Updating · ${PHASE[job.phase] || 'working'}`)
+      : queued ? h('span.badge', { title: 'Updates after what is updating now' }, 'Queued')
+      : updates ? h('span.badge.update', { title: `Updates for ${names.join(', ')}` }, `${updates > 1 ? 'Updates' : 'Update'}: ${shortList(names)}`) : null,
+      s && !s.filesExist ? h('span.badge', { title: 'Its compose file isn\'t in a place the dashboard can see' }, 'started outside the dashboard')
+      : s && !s.inRoot ? h('span.badge', 'outside ~/docker') : null,
+      s ? storeBadge(data.stacks?.store?.[s.name]) : null,
+      s?.movedTo ? h('span.badge.warn', { title: `This copy was moved to ${s.movedTo} and left stopped. Remove it once the new one works.` }, `moved to ${s.movedTo}`) : null,
+      s && moveOf(s.name) ? h('button.badge.updating.badge-btn', { title: 'Show the move', onclick: () => showMove(moveOf(s.name).id).then(() => load()) },
+        h('span.spinner.small', { 'aria-hidden': 'true' }), moveLine(moveOf(s.name))) : null];
+    const ctList = () => g.containers.length
+      ? g.containers.sort((a, b) => cname(a).localeCompare(cname(b))).map((c) => containerEl(c, upd, updating))
+      : h('div.faint', { style: { padding: '10px 14px' } }, working ? `${stackJobLine(sj)} Its containers show up here once they are created.`
+        : 'No containers yet. Start the app to create them.');
+
+    const web = s && running ? webLink(s.ports, host) : null;
+    const openBtn = web ? h(actions[0] ? 'a.btn' : 'a.btn.primary', { href: web, target: '_blank', rel: 'noopener noreferrer', title: web }, 'Open', icon('external', 14)) : null;
+    const editBtn = s?.inRoot ? h('button.btn', { onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
+      icon('file-code', 15), 'Edit compose') : null;
+    return [
+      h('div.page-head',
+        h('div.row', menuButton?.(), h('div',
+          backLink(),
+          h('h1.app-page-title', s?.app ? h('img.app-row-icon', { src: `appicons/${encodeURIComponent(s.app)}.svg`, alt: '', width: 26, height: 26, onerror: (e) => e.target.remove() }) : null, title),
+          h('div.sub.row.app-page-sub', h('span', node.name), status, badges))),
+        h('div.page-actions', openBtn, actions[0] || null, pageBtns, editBtn, actions[1] || null)),
+      working && sj.lastLine ? h('div.notice.mono', sj.lastLine) : null,
+      result ? resultEl(result, g.containers) : null,
+      s ? storeCard({ api, name: s.name, st: data.stacks?.store?.[s.name], onDone: () => load() }) : null,
+      h('div.card.flush.app-cts', h('div.attention-head', 'Containers', h('span.faint', ` · ${s?.file || s?.dir || sub}`)), ctList()),
+    ];
   }
 
   // How a stack's last action went wrong, with its log and the container's logs.
@@ -446,7 +421,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     const updateBtn = hasUpdate && !updating && !queued ? h('button.btn.small.primary', { disabled: jr,
       title: jr ? 'Another update is running' : `Pull the newer ${c.Image} and recreate what uses it`,
       onclick: (e) => startUpdate(e.currentTarget, '/docker/updates/apply', { image: c.Image }) }, 'Update') : null;
-    const badge = pending ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), `${pending.toLowerCase()}…`)
+    const badge = pending ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), `${pending.toLowerCase()}`)
       : updating ? h('span.badge.updating', { style: { marginLeft: '6px' } }, h('span.spinner.small', { 'aria-hidden': 'true' }), 'updating')
       : queued ? h('span.badge.gap-left', 'queued')
       : hasUpdate ? h('span.badge.update', { style: { marginLeft: '6px' } }, 'update') : null;
@@ -464,9 +439,9 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
         { label: 'Start', onclick: act('Start', 'start'), hidden: active },
         { label: 'Stop', onclick: act('Stop', 'stop'), hidden: !active },
         { label: 'Restart', onclick: act('Restart', 'restart'), hidden: !active },
-        { label: 'Pull & recreate…', onclick: act('Pull & recreate', 'recreate', recreateMsg) },
+        { label: 'Pull & recreate', onclick: act('Pull & recreate', 'recreate', recreateMsg) },
         { sep: true },
-        { label: 'Remove…', danger: true, onclick: act('Remove', 'remove', `Remove ${name}? Its volumes are kept.`) },
+        { label: 'Remove', danger: true, onclick: act('Remove', 'remove', `Remove ${name}? Its volumes are kept.`) },
       ], `Actions for ${name}`)));
   }
 
@@ -491,7 +466,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
       if (!await confirmAction(`Prune ${what}`, msg, 'Prune')) return;
       await busy(b, () => api.post(`/docker/prune/${what}`));
       load();
-    } }, 'Prune unused…');
+    } }, 'Prune unused');
     return b;
   }
 
@@ -530,20 +505,24 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
 
   // ---- Logs and stats -------------------------------------------------------------------
 
-  // A container's output, or every container of a stack merged by time, in the log viewer.
+  // A container's output in the log viewer.
   function showLogs(name, id) {
     return openLogs(`Logs: ${name}`, `/docker/containers/${encodeURIComponent(id)}/logs`, { file: name });
-  }
-
-  function showStackLogs(stack, names) {
-    return openLogs(`Logs: ${stack}`, `/docker/stacks/${encodeURIComponent(stack)}/logs`, { file: stack, containers: names.sort() });
   }
 
   // Container names get steady colours, readable on the dark log background.
   const SRC_COLORS = ['#8fb8ee', '#9ad48b', '#e6b673', '#d9a0e8', '#7fd6cf', '#f0a3a3', '#c6c08a', '#a7b4f5'];
   const srcColor = (n) => SRC_COLORS[[...n].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % SRC_COLORS.length];
 
-  async function openLogs(title, path, { file, containers }) {
+  async function openLogs(title, path, opts) {
+    const lg = buildLogs(path, opts);
+    await modal(title, h('div.stack', { 'data-wide': '1' }, lg.el), [{ label: 'Close', value: true, class: 'primary' }]);
+    lg.view.stop();
+  }
+
+  // A log viewer over a container's or a stack's logs, with its range, stream, level and
+  // container pickers. Returns { el, view }; call view.stop() when it goes away.
+  function buildLogs(path, { file, containers, tall = false }) {
     const range = h('select.log-select', { 'aria-label': 'How much' },
       [['500', 'Last 500 lines'], ['2000', 'Last 2000 lines'], ['5000', 'Last 5000 lines'], ['15m', 'Last 15 min'], ['1h', 'Last hour'], ['24h', 'Last 24 h'], ['7d', 'Last 7 days']]
         .map(([v, l]) => h('option', { value: v }, l)));
@@ -557,7 +536,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     const view = logView({
       tools: [range, stream, level, ctSel].filter(Boolean),
       source: multi,
-      tall: false,
+      tall,
       every: 3000,
       follow: true,
       empty: 'No output.',
@@ -579,12 +558,11 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
     });
     for (const c of [range, stream, level, ctSel].filter(Boolean)) c.addEventListener('change', view.reload);
     view.reload();
-    await modal(title, h('div.stack', { 'data-wide': '1' }, view.el), [{ label: 'Close', value: true, class: 'primary' }]);
-    view.stop();
+    return { el: view.el, view };
   }
 
   async function showStats(name, id) {
-    const box = h('dl.kv', 'Loading…');
+    const box = h('dl.kv', 'Loading');
     let t, open = true;
     const tick = async () => {
       try {
@@ -607,8 +585,7 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, view, compa
   const onNodes = () => { if (!menuOpen() && !modalOpen() && data.containers) draw(); };
   document.addEventListener('nodes', onNodes);
   return () => {
-    stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes);
-    if (view?.filter) view.filter.removeEventListener('input', onFilter);
+    stopped = true; clearTimeout(timer); document.removeEventListener('nodes', onNodes); stopLogs?.();
   };
 }
 

@@ -52,7 +52,7 @@ export function logView({ fetch, tools = [], serverSearch = false, source = true
   let timer, stopped = false, cursor = '', lines = [], following = false, gen = 0, loaded = false;
   let wrap = localStorage.getItem('log-wrap') !== '0';
 
-  const grep = h('input.filter-input', { type: 'search', placeholder: serverSearch ? 'Search…' : 'Search these lines…', spellcheck: false, 'aria-label': 'Search' });
+  const grep = h('input.filter-input', { type: 'search', placeholder: serverSearch ? 'Search' : 'Search these lines', spellcheck: false, 'aria-label': 'Search' });
   const followBtn = h('button.btn', { type: 'button', onclick: () => setFollow(!following) }, 'Follow');
   const wrapBtn = h('button.btn', { type: 'button', title: 'Wrap long lines', 'aria-pressed': String(wrap), onclick: () => {
     wrap = !wrap; localStorage.setItem('log-wrap', wrap ? '1' : '0'); applyWrap();

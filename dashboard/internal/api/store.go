@@ -1,0 +1,162 @@
+package api
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"os/user"
+	"time"
+
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/activity"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storesync"
+)
+
+func (l *Local) storeEnv() storesync.Env {
+	return storesync.Env{TZ: timezone(), HW: l.hardwareInfo()}
+}
+
+// storeStatus is the App store state of each of the owner's store apps, by stack name.
+func (l *Local) storeStatus(o docker.Owner, stacks []docker.Stack) map[string]storesync.Status {
+	out := map[string]storesync.Status{}
+	env := l.storeEnv()
+	for _, s := range stacks {
+		if s.App == "" || !s.InRoot {
+			continue
+		}
+		if st, ok := storesync.Of(o, s.Name, env); ok {
+			out[s.Name] = st
+		}
+	}
+	return out
+}
+
+// recreateIfRunning restarts a stack on its new files, when it was running.
+func (l *Local) recreateIfRunning(o docker.Owner, name string) (bool, error) {
+	cs, _ := l.docker.Containers()
+	for _, s := range docker.ListStacks(o, cs) {
+		if s.Name == name && s.Running > 0 {
+			_, err := l.stackJobs.Start(o, name, "apply", false)
+			return true, err
+		}
+	}
+	return false, nil
+}
+
+// storeSweep applies store updates to the apps whose files weren't edited, for every user.
+// It runs a little after the dashboard starts (a new dashboard version brings the new store).
+func (l *Local) storeSweep() {
+	owners := storesync.Owners()
+	if l.Dev {
+		if u, err := user.Current(); err == nil {
+			if o, err := docker.LookupOwner(u.Username); err == nil {
+				owners = append(owners, o)
+			}
+		}
+	}
+	seen := map[int]bool{}
+	for _, o := range owners {
+		if seen[o.UID] {
+			continue
+		}
+		seen[o.UID] = true
+		for _, a := range storesync.Sweep([]docker.Owner{o}, l.storeEnv()) {
+			what := "App store update for " + a.Name
+			if a.Err == nil {
+				if _, err := l.recreateIfRunning(a.Owner, a.Name); err != nil {
+					a.Err = err
+				}
+			}
+			if a.Err != nil {
+				log.Printf("%s: %s failed: %v", a.Owner.Name, what, a.Err)
+			} else {
+				log.Printf("%s: %s applied", a.Owner.Name, what)
+			}
+			activity.Add(activity.Entry{User: a.Owner.Name, Via: "dashboard", Action: what, OK: a.Err == nil, Error: errText(a.Err)})
+		}
+	}
+}
+
+func (l *Local) storeRoutes(mux *http.ServeMux) {
+	// What the store would write now next to what the app has, for the side-by-side view.
+	mux.HandleFunc("GET /docker/stacks/{name}/store", func(w http.ResponseWriter, r *http.Request) {
+		o, err := l.owner(r)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		name := r.PathValue("name")
+		st, isStore := storesync.Of(o, name, l.storeEnv())
+		if !isStore {
+			writeErr(w, http.StatusNotFound, errNotStore(name))
+			return
+		}
+		out := map[string]any{"status": st}
+		if st.State != storesync.Gone {
+			res, _, err := storesync.Render(o, name, l.storeEnv())
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			dir, _ := docker.StackDir(o, name)
+			mine, _ := os.ReadFile(storesync.ComposeFile(dir))
+			out["store"], out["mine"] = res.Compose, string(mine)
+		}
+		if st.Undo {
+			out["before"] = storesync.Before(o, name)
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("POST /docker/stacks/{name}/store/{op}", func(w http.ResponseWriter, r *http.Request) {
+		o, err := l.owner(r)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		name, op := r.PathValue("name"), r.PathValue("op")
+		// Changing the files under a running start or restart would leave the app on the old ones.
+		if j, _ := l.stackJobs.Job(name); j != nil && j.Running() {
+			writeErr(w, http.StatusConflict, docker.ErrStackBusy)
+			return
+		}
+		var what string
+		switch op {
+		case "apply":
+			what, err = "use the App store version of "+name, storesync.Apply(o, name, l.storeEnv())
+		case "undo":
+			what, err = "undo the App store update of "+name, storesync.Undo(o, name)
+		case "keep":
+			what, err = "keep my own compose file for "+name, storesync.Keep(o, name)
+		default:
+			writeErr(w, http.StatusNotFound, errNotStore(name))
+			return
+		}
+		act(r, what, err)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		restarted := false
+		if op != "keep" {
+			if restarted, err = l.recreateIfRunning(o, name); err != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"startError": err.Error()})
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"restarted": restarted})
+	})
+}
+
+type storeErr string
+
+func (e storeErr) Error() string { return string(e) }
+
+func errNotStore(name string) error { return storeErr(name + " isn't from the App store") }
+
+// startStoreSweep runs storeSweep once, after the dashboard has settled.
+func (l *Local) startStoreSweep() {
+	go func() {
+		time.Sleep(20 * time.Second)
+		l.storeSweep()
+	}()
+}

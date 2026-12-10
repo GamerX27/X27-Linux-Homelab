@@ -8,7 +8,7 @@ import { h, clear, when, busy, confirmAction, toast, modal, bytes, card, kv, tog
 // Services that have a home on another page; System → General lists the others.
 export const CLAIMED_SERVICES = ['ssh', 'netbird', 'docker', 'docker-group', 'fish-default-shell'];
 
-const logsLink = (node, unit) => h('a.btn.small.ghost', { href: `#/system/logs?node=${encodeURIComponent(node.id)}&unit=${encodeURIComponent(unit)}` }, 'Logs');
+const logsLink = (node, unit) => h('a.btn.small.ghost', { href: `#/n/${encodeURIComponent(node.id)}/logs?unit=${encodeURIComponent(unit)}` }, 'Logs');
 
 // Cards built from GET /features, redrawn after every change. parts:
 //   { autoupdate: true, gotify: true } — the update schedule and Gotify messages
@@ -35,7 +35,7 @@ export function featureCards(api, node, parts) {
 const result = (r) => r === 'success' ? 'ok' : r;
 
 function autoupdateCard(api, a, reload) {
-  if (!a.available) return card({ title: 'Automatic updates' }, h('div.notice', 'autoupdate isn\'t installed on this node.'));
+  if (!a.available) return card({ title: 'Automatic updates' }, h('div.notice', 'autoupdate isn\'t installed on this machine.'));
   const sched = scheduleFields(parseSchedule(a.calendar));
   const save = h('button.btn.primary', { onclick: async () => {
     if (await busy(save, () => api.post('/features/autoupdate', sched.value()), 'Schedule saved.')) reload();
@@ -48,8 +48,8 @@ function autoupdateCard(api, a, reload) {
     title: 'Automatic updates',
     status: a.enabled ? h('span.status.good', 'On') : h('span.status.idle', 'Off'),
     intro: 'Installs a newer image at the scheduled time and reboots.',
-    help: [h('p', 'At the scheduled time, the node checks for a newer image. If there is one, it installs it and reboots; if not, nothing happens.'),
-      h('p', 'On the node itself, ', h('code', 'autoupdate on …'), ' does the same.')],
+    help: [h('p', 'At the scheduled time, the machine checks for a newer image. If there is one, it installs it and reboots; if not, nothing happens.'),
+      h('p', 'On the machine itself, ', h('code', 'autoupdate on '), ' does the same.')],
   },
   a.enabled ? kv([['Schedule', a.schedule || a.calendar], ['Next check', when(a.nextRun)], ['Last check', [when(a.lastRun), last]]])
     : a.lastRun ? kv([['Last check', [when(a.lastRun), ` · ${result(a.lastResult)}`]]]) : null,
@@ -62,7 +62,7 @@ function gotifyCard(api, a, reload) {
   const opts = {
     title: 'Gotify messages',
     status: a.gotify ? h('span.status.good', 'On') : h('span.status.idle', 'Off'),
-    intro: ['Messages from this node to your ', h('a', { href: 'https://gotify.net', target: '_blank', rel: 'noopener' }, 'Gotify'),
+    intro: ['Messages from this machine to your ', h('a', { href: 'https://gotify.net', target: '_blank', rel: 'noopener' }, 'Gotify'),
       ' server when an update is installed or fails, and when a scheduled backup fails.'],
     help: h('p', 'An installed update is reported just before the reboot, with the old and new image, the image name, and the packages upgraded, added and removed.'),
   };
@@ -107,14 +107,14 @@ function gotifyCard(api, a, reload) {
     } }, 'Copy');
     const test = h('button.btn', { onclick: () => busy(test, () => api.post('/features/gotify/test'), 'Test message sent.') }, 'Send test message');
     const off = h('button.btn.danger', { onclick: async () => {
-      if (!await confirmAction('Turn off Gotify messages', 'The server URL and app token are deleted from this node.', 'Turn off')) return;
+      if (!await confirmAction('Turn off Gotify messages', 'The server URL and app token are deleted from this machine.', 'Turn off')) return;
       if (await busy(off, () => api.post('/features/gotify/off'), 'Gotify off.')) reload();
     } }, 'Turn off');
     return [
       kv([['Server', h('a', { href: a.gotifyUrl, target: '_blank', rel: 'noopener' }, a.gotifyUrl)],
         ['App token', h('span.token-row', tokenEl, show, copy)],
         ['Messages', 'Update installed (before the reboot) · Update failed · Scheduled backup failed']]),
-      h('div.row', test, h('button.btn', { onclick: () => draw(true) }, 'Edit…'), off),
+      h('div.row', test, h('button.btn', { onclick: () => draw(true) }, 'Edit'), off),
     ];
   };
 
@@ -157,7 +157,7 @@ function servicesCard(api, node, all, parts, reload) {
 
 // Returns { el, stop }; it polls while it's on the page.
 export function netbirdCard(api, node) {
-  const el = h('div.card-slot', card({ title: 'NetBird VPN' }, h('div.faint', 'Loading…')));
+  const el = h('div.card-slot', card({ title: 'NetBird VPN' }, h('div.faint', 'Loading')));
   let timer, stopped = false;
 
   async function load() {
@@ -170,13 +170,13 @@ export function netbirdCard(api, node) {
   }
 
   function connectDialog(s, withKey) {
-    const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'e.g. A1B2C3D4-…' });
+    const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'e.g. A1B2C3D4-' });
     const mgmt = h('input', { type: 'url', placeholder: 'Leave empty for netbird.io, or your own server', value: s.management?.replace(/:443$/, '') || '' });
     const err = h('div.error-text');
     const body = h('div.stack',
       withKey ? h('p.muted', 'In the NetBird dashboard: ', h('strong', 'Setup Keys'),
         ' → create a key, then paste it here. It\'s passed to NetBird in a root-only file and not stored by the dashboard.')
-        : h('p.muted', 'You get a link to open in your browser. Log in there, and this node joins your network.'),
+        : h('p.muted', 'You get a link to open in your browser. Log in there, and this machine joins your network.'),
       withKey ? h('label.field', 'Setup key', key) : null,
       h('label.field', 'Management server (optional)', mgmt), err);
     return modal(withKey ? 'Connect with a setup key' : 'Log in with a browser', body, [
@@ -197,15 +197,15 @@ export function netbirdCard(api, node) {
   }
 
   function draw(s) {
-    const state = { connected: ['good', 'Connected'], 'needs-login': ['warn', 'Needs login'], connecting: ['warn', 'Connecting…'],
+    const state = { connected: ['good', 'Connected'], 'needs-login': ['warn', 'Needs login'], connecting: ['warn', 'Connecting'],
       stopped: ['idle', 'Off'] }[s.state] || ['idle', s.state || 'Unknown'];
     const opts = {
       title: 'NetBird VPN',
       status: h('span.status', { class: state[0] }, state[1]),
       actions: logsLink(node, 'netbird.service'),
-      intro: 'A mesh VPN client: reach this node from anywhere you run NetBird.',
+      intro: 'A mesh VPN client: reach this machine from anywhere you run NetBird.',
     };
-    if (!s.installed) { swap(card(opts, h('div.notice', s.message || 'NetBird isn\'t installed on this node.'))); return; }
+    if (!s.installed) { swap(card(opts, h('div.notice', s.message || 'NetBird isn\'t installed on this machine.'))); return; }
     const sw = toggleRow({ checked: s.enabled || s.running, title: 'NetBird service', desc: 'Stays connected across reboots and updates.',
       onchange: async (on, input) => {
         if (!on && !await confirmAction('Turn off NetBird', 'If you reach this server over NetBird, turning it off cuts that connection.', 'Turn off')) { input.checked = true; return; }
@@ -216,12 +216,12 @@ export function netbirdCard(api, node) {
         load();
       } });
     const down = h('button.btn.danger', { onclick: async () => {
-      if (!await confirmAction('Disconnect NetBird', 'This node leaves the NetBird network until you connect again. If you reach it over NetBird, you lose that connection.', 'Disconnect')) return;
+      if (!await confirmAction('Disconnect NetBird', 'This machine leaves the NetBird network until you connect again. If you reach it over NetBird, you lose that connection.', 'Disconnect')) return;
       if (await busy(down, () => api.post('/netbird/down'), 'Disconnected.')) load();
     } }, 'Disconnect');
     const actions = s.running ? h('div.row.card-section',
-      !s.connected ? h('button.btn.primary', { onclick: () => connectDialog(s, true) }, 'Connect with setup key…') : null,
-      !s.connected ? h('button.btn', { onclick: () => connectDialog(s, false) }, 'Log in with browser…') : null,
+      !s.connected ? h('button.btn.primary', { onclick: () => connectDialog(s, true) }, 'Connect with setup key') : null,
+      !s.connected ? h('button.btn', { onclick: () => connectDialog(s, false) }, 'Log in with browser') : null,
       s.connected || s.state === 'connecting' ? down : null) : null;
     const peers = (s.peers || []);
     swap(card(opts, sw,

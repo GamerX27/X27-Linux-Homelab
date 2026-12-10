@@ -2,8 +2,8 @@ import { h, clear, busy, switchEl, confirmAction, toast, modal, menu, meter, byt
 
 const VERSIONS = { nfs: ['4.2', '4.1', '4', '3'], smb: ['3.1.1', '3.0', '2.1'] };
 const STATES = {
-  mounted: ['good', 'Mounted'], waiting: ['idle', 'Mounts on use'], mounting: ['warn', 'Mounting…'],
-  unmounting: ['warn', 'Unmounting…'], failed: ['crit', 'Failed'], off: ['idle', 'Not mounted'],
+  mounted: ['good', 'Mounted'], waiting: ['idle', 'Mounts on use'], mounting: ['warn', 'Mounting'],
+  unmounting: ['warn', 'Unmounting'], failed: ['crit', 'Failed'], off: ['idle', 'Not mounted'],
 };
 const source = (m) => m.type === 'smb' ? `//${m.server}/${m.path}` : `${m.server.includes(':') ? `[${m.server}]` : m.server}:${m.path}`;
 
@@ -111,9 +111,9 @@ export async function shareDialog({ m, title, people = [], exports, test, save, 
       h('summary', 'More options'),
       h('div.stack',
         h('div.form-grid', h('label.field', 'Protocol version', version), smbAdvanced),
-        h('label.check-row', readOnly, h('span', h('strong', 'Read-only'), h('span.muted', ' · nothing on this node can change the files'))),
+        h('label.check-row', readOnly, h('span', h('strong', 'Read-only'), h('span.muted', ' · nothing on this machine can change the files'))),
         h('label.check-row', automount, h('span', h('strong', 'Mount on first access'),
-          h('span.muted', ' · instead of at boot. The node doesn\'t wait for the server when it starts.'))))),
+          h('span.muted', ' · instead of at boot. The machine doesn\'t wait for the server when it starts.'))))),
     h('label.check-row', dockerWaits, h('span', h('strong', 'Docker waits for this share at boot'),
       h('span.muted', ' · so containers never see the empty folder underneath. If the server is down, Docker starts up to 45 s later, without it. Applies from the next boot.'))),
     extra?.el || null,
@@ -145,7 +145,7 @@ export async function shareDialog({ m, title, people = [], exports, test, save, 
 
 // NFS and SMB shares mounted on the node, under /var/mnt/<name>, for containers to use.
 export function renderStorage(el, { api, node }) {
-  const content = h('div.stack', h('div.card.empty', 'Loading…'));
+  const content = h('div.stack', h('div.card.empty', 'Loading'));
   let timer, stopped = false;
   clear(el, content);
 
@@ -181,7 +181,7 @@ export function renderStorage(el, { api, node }) {
 
   async function remove(m) {
     if (!await confirmAction(`Remove ${m.name}`,
-      `${m.mountPoint} is unmounted and the mount is deleted from this node, with its stored password. The files on ${m.server} aren't touched. Containers that use the folder see an empty folder afterwards.`,
+      `${m.mountPoint} is unmounted and the mount is deleted from this machine, with its stored password. The files on ${m.server} aren't touched. Containers that use the folder see an empty folder afterwards.`,
       'Remove')) return;
     try { await act(m, 'remove', `${m.name} removed.`); } catch (e) { toast(e.message, true); }
     load();
@@ -201,7 +201,7 @@ export function renderStorage(el, { api, node }) {
     const up = m.state === 'mounted' || m.state === 'mounting';
     return h('tr',
       h('td', h('a.share-name', { href: browse(m), title: `Browse ${m.mountPoint}` }, m.name),
-        m.cluster ? h('a.badge.gap-left', { href: '#/settings/cluster', title: 'The main node mounts this share on several nodes; change it under Settings → Cluster.' }, 'Managed by Cluster') : null,
+        m.cluster ? h('a.badge.gap-left', { href: '#/settings/cluster', title: 'The main machine mounts this share on several machines; change it under Settings → Cluster.' }, 'Managed by Cluster') : null,
         h('div.sub.mono.mount-point', m.mountPoint), h('div.sub.mono.phone-share', source(m))),
       h('td.col-share', h('span.mono', source(m)),
         h('div.sub', [m.type.toUpperCase() + (m.version ? ` ${m.version}` : ''), m.readOnly ? 'read-only' : null,
@@ -215,27 +215,27 @@ export function renderStorage(el, { api, node }) {
           load();
         } },
         { label: 'Browse files', onclick: () => { location.hash = browse(m); } },
-        { label: 'Edit…', onclick: () => mountDialog(m), disabled: m.cluster ? 'A cluster share: change it under Settings → Cluster → Shared storage' : false },
+        { label: 'Edit', onclick: () => mountDialog(m), disabled: m.cluster ? 'A cluster share: change it under Settings → Cluster → Shared storage' : false },
         { label: 'Copy path', onclick: async () => {
           try { await navigator.clipboard.writeText(m.mountPoint); toast('Path copied.'); } catch { toast('Couldn\'t copy', true); }
         } },
-        { label: 'Logs', onclick: () => { location.hash = `#/system/logs?node=${encodeURIComponent(node.id)}&unit=${encodeURIComponent(m.unit)}`; } },
-        { label: 'Remove…', danger: true, onclick: () => remove(m), disabled: m.cluster ? 'A cluster share: remove it under Settings → Cluster → Shared storage' : false },
+        { label: 'Logs', onclick: () => { location.hash = `#/n/${encodeURIComponent(node.id)}/logs?unit=${encodeURIComponent(m.unit)}`; } },
+        { label: 'Remove', danger: true, onclick: () => remove(m), disabled: m.cluster ? 'A cluster share: remove it under Settings → Cluster → Shared storage' : false },
       ], `Actions for ${m.name}`)));
   }
 
   function draw(mounts) {
     clear(content, card({
       title: 'Network shares',
-      actions: h('button.btn.primary', { onclick: () => mountDialog(null) }, 'Add share…'),
+      actions: h('button.btn.primary', { onclick: () => mountDialog(null) }, 'Add share'),
       intro: ['NFS and SMB shares mounted on ', node.name, ' under ', h('code', '/var/mnt'), ', for your containers. For the same share on several nodes, use ',
         h('a', { href: '#/settings/cluster' }, 'Settings → Cluster'), '.'],
-      help: h('p', 'Give containers the folder as a volume. Mounts stay across reboots and OS updates; a server that\'s down never stops the node from booting.'),
+      help: h('p', 'Give containers the folder as a volume. Mounts stay across reboots and OS updates; a server that\'s down never stops the machine from booting.'),
     },
     mounts.length ? h('div.table-wrap', h('table.mounts-table',
       h('thead', h('tr', h('th', 'Name'), h('th.col-share', 'Share'), h('th', 'Status'), h('th.col-usage', 'Space'), h('th', 'At boot'), h('th', ''))),
       h('tbody', mounts.map(row))))
-      : emptyState('No shares yet.', h('button.btn.small', { onclick: () => mountDialog(null) }, 'Add one…'))));
+      : emptyState('No shares yet.', h('button.btn.small', { onclick: () => mountDialog(null) }, 'Add one'))));
   }
 
   load();

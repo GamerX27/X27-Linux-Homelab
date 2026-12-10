@@ -12,6 +12,8 @@ package catalog
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -76,6 +78,19 @@ type App struct {
 	compose, env *template.Template
 	files        map[string]*template.Template
 	notes        *template.Template
+	hash         string // of what it writes: compose.yml, env and starter files (see Hash)
+}
+
+// Hash identifies the version of what the app writes into a stack folder: its compose and
+// env templates, its starter files and the shared snippets. A newer dashboard with a changed
+// template has a different hash; a changed description or icon doesn't change it.
+func (a *App) Hash() string { return a.hash }
+
+// Sum is the hash used for rendered files, so a stack can tell whether its compose.yml is
+// still exactly what the store wrote.
+func Sum(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return "sha256:" + hex.EncodeToString(h[:])
 }
 
 // GPUData is the GPU picked in the dialog, for templates.
@@ -105,6 +120,10 @@ type Result struct {
 	Dirs    []string          `json:"dirs,omitempty"`
 	Notes   string            `json:"notes,omitempty"`
 	Ports   []Port            `json:"ports"`
+	// Answers are the option values it was rendered with, defaults filled in, secrets left
+	// out (those stay in .env only). Kept in the stack's .x27-app, to render it again when
+	// the store's template changes.
+	Answers map[string]string `json:"-"`
 }
 
 var (
@@ -189,10 +208,16 @@ func load(fsys fs.FS) ([]*App, error) {
 		if err != nil {
 			return nil, err
 		}
+		sum := sha256.New()
+		sum.Write([]byte(shared))
+		sum.Write([]byte("\x00compose\x00"))
+		sum.Write(c)
 		if a.compose, err = tmpl(a.ID, string(c)); err != nil {
 			return nil, err
 		}
 		env, _ := fs.ReadFile(fsys, dir+"/env")
+		sum.Write([]byte("\x00env\x00"))
+		sum.Write(env)
 		if a.env, err = tmpl(a.ID+"-env", string(env)); err != nil {
 			return nil, err
 		}
@@ -210,6 +235,8 @@ func load(fsys fs.FS) ([]*App, error) {
 				err = rerr
 				return rerr
 			}
+			sum.Write([]byte("\x00file:" + p + "\x00"))
+			sum.Write(b)
 			t, perr := tmpl(a.ID+":"+p, string(b))
 			if perr != nil {
 				err = perr
@@ -221,6 +248,10 @@ func load(fsys fs.FS) ([]*App, error) {
 		if err != nil {
 			return nil, err
 		}
+		for _, d := range a.Dirs {
+			sum.Write([]byte("\x00dir:" + d))
+		}
+		a.hash = "sha256:" + hex.EncodeToString(sum.Sum(nil))
 		list = append(list, a)
 	}
 	sort.Slice(list, func(i, j int) bool { return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name) })
@@ -334,22 +365,17 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 		d.GPU = &GPUData{Vendor: g.Vendor, Name: g.Name, Render: g.Render, GIDs: g.GIDs,
 			Index: strings.TrimPrefix(g.ID, "nvidia")}
 	}
-	exec := func(t *template.Template) (string, error) {
-		var b bytes.Buffer
-		if err := t.Execute(&b, d); err != nil {
-			return "", fmt.Errorf("catalog %s: %w", a.ID, err)
+	res.Answers = map[string]string{}
+	for k, v := range d.Opt {
+		if _, secret := d.Secret[k]; !secret {
+			res.Answers[k] = v
 		}
-		return b.String(), nil
 	}
+	exec := func(t *template.Template) (string, error) { return a.exec(t, d) }
 	var err error
-	if res.Compose, err = exec(a.compose); err != nil {
+	if res.Compose, res.Env, err = a.files2(d); err != nil {
 		return Result{}, err
 	}
-	res.Compose = strings.TrimLeft(res.Compose, "\n")
-	if res.Env, err = exec(a.env); err != nil {
-		return Result{}, err
-	}
-	res.Env = strings.TrimLeft(res.Env, "\n")
 	if res.Notes, err = exec(a.notes); err != nil {
 		return Result{}, err
 	}
@@ -369,6 +395,25 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 	}
 	res.Dirs = append(res.Dirs, a.Dirs...)
 	return res, nil
+}
+
+func (a *App) exec(t *template.Template, d Data) (string, error) {
+	var b bytes.Buffer
+	if err := t.Execute(&b, d); err != nil {
+		return "", fmt.Errorf("catalog %s: %w", a.ID, err)
+	}
+	return b.String(), nil
+}
+
+// files2 renders the compose file and the .env.
+func (a *App) files2(d Data) (compose, env string, err error) {
+	if compose, err = a.exec(a.compose, d); err != nil {
+		return "", "", err
+	}
+	if env, err = a.exec(a.env, d); err != nil {
+		return "", "", err
+	}
+	return strings.TrimLeft(compose, "\n"), strings.TrimLeft(env, "\n"), nil
 }
 
 func protos(p string) []string {

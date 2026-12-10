@@ -150,7 +150,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
   try { view = localStorage.getItem('files-view') === 'grid' ? 'grid' : 'list'; } catch {}
 
   const crumbs = h('nav.crumbs', { 'aria-label': 'Folder' });
-  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => {
+  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter', 'aria-label': 'Filter', oninput: () => {
     const q = filter.value.trim().toLowerCase();
     for (const n of selected) if (q && !n.toLowerCase().includes(q)) selected.delete(n);
     drawList();
@@ -503,7 +503,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
       parts.map((p, i) => [sep(),
         i === parts.length - 1 ? h('strong.crumb-here', p) : crumb(p, parts.slice(0, i + 1).join('/'))]),
       base ? h('button.btn.small.ghost.icon-only.copy-path', { onclick: () => copyPath(dir), title: `Copy ${fullPath(dir)}`, 'aria-label': 'Copy path' }, icon('copy', 14)) : null,
-      readOnly ? h('span.badge.warn.ro-badge', { title: 'Mounted read-only: nothing on this node can change these files' }, 'read-only') : null);
+      readOnly ? h('span.badge.warn.ro-badge', { title: 'Mounted read-only: nothing on this machine can change these files' }, 'read-only') : null);
   }
 
   const roBtn = (attrs) => ({ ...attrs, disabled: readOnly || attrs.disabled, title: readOnly ? RO : attrs.title });
@@ -513,10 +513,10 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
       clear(tools,
         h('strong.sel-count', `${selected.size} selected`),
         h('button.btn', { onclick: () => download(names.map((n) => join(dir, n))) }, icon('download', 15), selected.size > 1 ? 'Download .zip' : 'Download'),
-        h('button.btn', roBtn({ onclick: () => copyTo(names) }), icon('copy', 15), 'Copy to…'),
-        h('button.btn', roBtn({ onclick: () => moveTo(names) }), icon('move', 15), 'Move to…'),
-        h('button.btn', roBtn({ onclick: () => compress(names) }), icon('archive', 15), 'Compress…'),
-        h('button.btn.danger', roBtn({ onclick: delSelected }), icon('trash', 15), 'Delete…'),
+        h('button.btn', roBtn({ onclick: () => copyTo(names) }), icon('copy', 15), 'Copy to'),
+        h('button.btn', roBtn({ onclick: () => moveTo(names) }), icon('move', 15), 'Move to'),
+        h('button.btn', roBtn({ onclick: () => compress(names) }), icon('archive', 15), 'Compress'),
+        h('button.btn.danger', roBtn({ onclick: delSelected }), icon('trash', 15), 'Delete'),
         h('button.btn.ghost.icon-only', { onclick: () => { selected.clear(); applySelection(); }, title: 'Clear selection (Esc)', 'aria-label': 'Clear selection' }, icon('x', 16)));
       return;
     }
@@ -530,8 +530,8 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
       h('button.btn.icon-only', { onclick: () => load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15)),
       canPaste ? h('button.btn', { onclick: () => paste(), title: `Paste (Ctrl+V): ${clip.names.join(', ')}` }, icon('clipboard', 15), `Paste ${clip.names.length}`) : null,
       menuButton([icon('plus', 15), 'New'], [
-        { label: 'Folder…', icon: 'folder-plus', onclick: newFolder },
-        { label: 'File…', icon: 'file-plus', onclick: newFile },
+        { label: 'Folder', icon: 'folder-plus', onclick: newFolder },
+        { label: 'File', icon: 'file-plus', onclick: newFile },
       ], { label: 'New' }),
       h('button.btn.primary', roBtn({ onclick: () => fileInput.click() }), icon('upload', 15), 'Upload'));
     // The New menu has nothing to offer in a read-only share.
@@ -590,15 +590,15 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
       { label: 'Copy', icon: 'copy', onclick: () => toClip([e.name], false) },
       { label: `Paste into ${e.name}`, icon: 'clipboard', hidden: !isDir || !clipHere(), disabled: RO_OFF(), onclick: () => paste(path) },
       { sep: true },
-      { label: 'Rename…', icon: 'pencil', onclick: () => rename(e), disabled: RO_OFF() },
+      { label: 'Rename', icon: 'pencil', onclick: () => rename(e), disabled: RO_OFF() },
       { label: 'Duplicate', icon: 'copy', onclick: () => duplicate(e), disabled: RO_OFF() },
-      { label: 'Copy to…', onclick: () => copyTo([e.name]), disabled: RO_OFF() },
-      { label: 'Move to…', icon: 'move', onclick: () => moveTo([e.name]), disabled: RO_OFF() },
-      { label: 'Compress…', icon: 'archive', onclick: () => compress([e.name]), disabled: RO_OFF() },
-      { label: 'Extract…', icon: 'archive', onclick: () => extract(e), hidden: !isArchive, disabled: RO_OFF() },
-      { label: 'Permissions…', onclick: () => perms(e), hidden: e.type === 'link', disabled: RO_OFF() },
+      { label: 'Copy to', onclick: () => copyTo([e.name]), disabled: RO_OFF() },
+      { label: 'Move to', icon: 'move', onclick: () => moveTo([e.name]), disabled: RO_OFF() },
+      { label: 'Compress', icon: 'archive', onclick: () => compress([e.name]), disabled: RO_OFF() },
+      { label: 'Extract', icon: 'archive', onclick: () => extract(e), hidden: !isArchive, disabled: RO_OFF() },
+      { label: 'Permissions', onclick: () => perms(e), hidden: e.type === 'link', disabled: RO_OFF() },
       { sep: true },
-      { label: 'Delete…', icon: 'trash', danger: true, onclick: () => del(e), disabled: RO_OFF() },
+      { label: 'Delete', icon: 'trash', danger: true, onclick: () => del(e), disabled: RO_OFF() },
     ];
   }
   function selectionMenu() {
@@ -609,18 +609,18 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
       { label: 'Cut', icon: 'scissors', onclick: () => toClip(names, true), disabled: RO_OFF() },
       { label: 'Copy', icon: 'copy', onclick: () => toClip(names, false) },
       { sep: true },
-      { label: 'Copy to…', onclick: () => copyTo(names), disabled: RO_OFF() },
-      { label: 'Move to…', icon: 'move', onclick: () => moveTo(names), disabled: RO_OFF() },
-      { label: 'Compress…', icon: 'archive', onclick: () => compress(names), disabled: RO_OFF() },
+      { label: 'Copy to', onclick: () => copyTo(names), disabled: RO_OFF() },
+      { label: 'Move to', icon: 'move', onclick: () => moveTo(names), disabled: RO_OFF() },
+      { label: 'Compress', icon: 'archive', onclick: () => compress(names), disabled: RO_OFF() },
       { sep: true },
-      { label: `Delete ${plural(names.length, 'item')}…`, icon: 'trash', danger: true, onclick: delSelected, disabled: RO_OFF() },
+      { label: `Delete ${plural(names.length, 'item')}`, icon: 'trash', danger: true, onclick: delSelected, disabled: RO_OFF() },
     ];
   }
   function backgroundMenu() {
     return [
-      { label: 'New folder…', icon: 'folder-plus', onclick: newFolder, disabled: RO_OFF() },
-      { label: 'New file…', icon: 'file-plus', onclick: newFile, disabled: RO_OFF() },
-      { label: 'Upload…', icon: 'upload', onclick: () => fileInput.click(), disabled: RO_OFF() },
+      { label: 'New folder', icon: 'folder-plus', onclick: newFolder, disabled: RO_OFF() },
+      { label: 'New file', icon: 'file-plus', onclick: newFile, disabled: RO_OFF() },
+      { label: 'Upload', icon: 'upload', onclick: () => fileInput.click(), disabled: RO_OFF() },
       { label: clipHere() ? `Paste ${plural(clip.names.length, 'item')}` : 'Paste', icon: 'clipboard', disabled: !clipHere() || RO_OFF(), onclick: () => paste() },
       { sep: true },
       { label: 'Select all', onclick: () => { visible().forEach((e) => selected.add(e.name)); applySelection(); } },
@@ -767,7 +767,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
     const to = await pickFolder(names.length === 1 ? `Copy ${names[0]}` : `Copy ${plural(names.length, 'item')}`, 'Copy here');
     if (to === null) return;
     const busyMsg = names.length > 1 || entries.some((e) => names.includes(e.name) && isDirEntry(e));
-    if (busyMsg) toast('Copying…');
+    if (busyMsg) toast('Copying');
     if (await op('/files/copy', { paths: names.map((n) => join(dir, n)), to }, `Copied to ${where(to)}.`)) { selected.clear(); load(); }
   }
 
@@ -789,7 +789,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
     const btn = h('button.btn.small', { type: 'button', onclick: async () => {
       const p = await pickFolder('Choose a folder', 'Use this folder', to);
       if (p !== null) { to = p; show(); onChange?.(to); }
-    } }, 'Change…');
+    } }, 'Change');
     return { el: h('div.row.dest-row', text, btn), get: () => to };
   }
 
@@ -840,7 +840,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
   async function extract(e) {
     const single = SINGLE.test(e.name);
     const path = join(dir, e.name);
-    const contents = h('div.archive-list', h('div.faint.archive-msg', 'Reading the archive…'));
+    const contents = h('div.archive-list', h('div.faint.archive-msg', 'Reading the archive'));
     const head = h('div.faint.archive-head');
     const folderName = h('input', { type: 'text', value: archiveStem(e.name), spellcheck: false, autocapitalize: 'off', 'aria-label': 'Folder name' });
     let into = single ? 'here' : 'folder';
@@ -878,7 +878,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
           h(`span.file-icon.kind-${x.dir ? 'folder' : 'file'}`, { 'aria-hidden': 'true' }, icon(x.dir ? 'folder' : 'file', 15)),
           h('span.archive-name', x.name.split('/').pop()),
           h('span.faint.num-cell', x.dir || x.size < 0 ? '' : bytes(x.size)));
-      }), l.count > shown.length ? h('div.faint.archive-msg', `…and ${plural(l.count - shown.length, 'more item')}`) : null);
+      }), l.count > shown.length ? h('div.faint.archive-msg', `and ${plural(l.count - shown.length, 'more item')}`) : null);
     }).catch((x) => clear(contents, h('div.notice.warn', `Couldn't list what's inside: ${x.message}`)));
 
     const v = await modal(readOnly ? `Contents of ${e.name}` : `Extract ${e.name}`, h('div.stack',
@@ -962,7 +962,7 @@ export function renderFiles(el, { api: nodeApi, node, query, filesURL }) {
       let status, actions;
       if (j.phase === 'running') {
         const s = seen.get(j.id);
-        status = known ? [`${Math.floor(pct)}% · ${bytes(j.done)} of ${bytes(j.total)}`, eta(j.total - j.done, s?.rate)].filter(Boolean).join(' · ') : 'Working…';
+        status = known ? [`${Math.floor(pct)}% · ${bytes(j.done)} of ${bytes(j.total)}`, eta(j.total - j.done, s?.rate)].filter(Boolean).join(' · ') : 'Working';
         actions = h('button.btn.small', { onclick: async (ev) => {
           ev.currentTarget.disabled = true;
           try { await nodeApi.post(`/files/jobs/${j.id}/cancel`); toast(`${label}: cancelled.`); } catch (x) { toast(x.message, true); }

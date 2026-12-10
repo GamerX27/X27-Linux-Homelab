@@ -44,7 +44,7 @@ function setupSnippets(secret, me) {
       selfSigned ? step('Download this dashboard\'s certificate',
         note('It\'s self-signed, so Claude Code has to be told to trust it. ',
           h('a', { href: '/ca.pem', download: `${name}.pem` }, `Download ${name}.pem`),
-          me?.fingerprint ? [' and check that its fingerprint is ', h('code', me.fingerprint), ' (also under System → Network → Dashboard access).'] : '.'),
+          me?.fingerprint ? [' and check that its fingerprint is ', h('code', me.fingerprint), ' (also on the machine\'s Network tab, under Dashboard access).'] : '.'),
         snippet('Add it to your trusted certificates', `mkdir -p ${certs}\nmv ~/Downloads/${name}.pem ${certs}/\ncat ${certs}/*.pem > ${bundle}`),
         note('The last line rebuilds ', h('code', 'homelab-ca.pem'), ' from every dashboard\'s certificate, so run it again whenever you add or replace one.')) : null,
       selfSigned ? step('Trust them in every terminal',
@@ -78,7 +78,7 @@ function setupSnippets(secret, me) {
 }
 
 export function renderIntegrations(el, { menuButton }) {
-  const content = h('div.stack', h('div.card.empty', 'Loading…'));
+  const content = h('div.stack', h('div.card.empty', 'Loading'));
   clear(el,
     h('div.page-head', h('div.row', menuButton(), h('div', h('h1', 'Integrations'),
       h('div.sub', 'Connect other programs to your homelab.')))),
@@ -101,7 +101,7 @@ export function renderIntegrations(el, { menuButton }) {
     const err = h('div.error-text');
     const r = await modal('New MCP token', h('div.stack',
       h('label.field', 'Name', name), h('label.field', 'Access', scope), h('label.field', 'Expires after', days),
-      h('p.faint', 'The client acts as you, on every node, with the access you pick. Admin can reboot nodes and change the OS.'), err), [
+      h('p.faint', 'The client acts as you, on every machine, with the access you pick. Admin can reboot machines and change the OS.'), err), [
       { label: 'Cancel', value: null },
       { label: 'Create token', class: 'primary', onclick: async () => {
         try { return await api.post('/api/tokens', { name: name.value, scope: scope.value, days: Number(days.value) }); }
@@ -130,10 +130,10 @@ export function renderIntegrations(el, { menuButton }) {
     clear(content,
       card({
         title: 'AI clients (MCP)',
-        actions: h('button.btn.primary', { onclick: newToken }, 'New token…'),
+        actions: h('button.btn.primary', { onclick: newToken }, 'New token'),
         intro: ['AI programs that speak the ', h('a', { href: 'https://modelcontextprotocol.io', target: '_blank', rel: 'noopener' }, 'Model Context Protocol'),
-          ' (Claude Code, Claude Desktop, LM Studio, Cursor…) connect to ', h('code', `${location.origin}/mcp`),
-          ' with a token, and can then look at, and with enough access manage, every node.'],
+          ' (Claude Code, Claude Desktop, LM Studio, Cursor and others) connect to ', h('code', `${location.origin}/mcp`),
+          ' with a token, and can then look at, and with enough access manage, every machine.'],
       },
       table(['Name', 'Access', 'Created', 'Last used', 'Expires', ''], rows, 'No tokens yet.'),
       // The setup guide is long: open while there's no token yet, folded away after.

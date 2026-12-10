@@ -3,7 +3,7 @@ import { FitAddon } from '../../vendor/addon-fit.mjs';
 import { h, clear } from '../ui.js';
 
 export function renderTerminal(el, { api, node, me }) {
-  const status = h('span.status.idle', 'Connecting…');
+  const status = h('span.status.idle', 'Connecting');
   const reconnect = h('button.btn.small.hidden', 'Reconnect');
   const wrap = h('div.term-wrap');
   clear(el, h('div.stack',
@@ -42,7 +42,7 @@ export function renderTerminal(el, { api, node, me }) {
   function connect() {
     clearTimeout(retryTimer);
     reconnect.classList.add('hidden');
-    setStatus('idle', retry ? 'Reconnecting…' : 'Connecting…');
+    setStatus('idle', retry ? 'Reconnecting' : 'Connecting');
     const sock = ws = new WebSocket(api.wsURL(`/terminal?session=${sessionId}&since=${shown}`));
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {

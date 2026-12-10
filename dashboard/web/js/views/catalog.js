@@ -1,12 +1,14 @@
 import { h, clear, icon, modal, codeArea, segmented, errorNotice, loadingCard, progressBar, bytes } from '../ui.js';
 import * as api from '../api.js';
-import { stackJobLine } from './stackeditor.js';
+import { stackJobLine, openStackEditor } from './stackeditor.js';
+import { appURL } from './apps.js';
 import { portHost } from './docker.js';
 import { pickFolder } from './folderpicker.js';
 
-// Install an app: the built-in catalog (internal/catalog) as a grid of cards, for one node at
-// a time, since each node says which GPUs it has and what's installed there already.
-// #/docker/install?node=<id>&q=<text>&cat=<category>
+// The App store: the built-in catalog (internal/catalog) as a grid of cards, for one machine at
+// a time, since each machine says which GPUs it has and what's installed there already. The
+// first card is for your own compose file; installed apps link to their app page.
+// #/store?node=<id>&q=<text>&cat=<category>
 export function renderCatalog(el, { nodes, menuButton, query }) {
   const online = () => nodes().filter((n) => n.online && !n.absent);
   let nodeId = query.get('node') || '';
@@ -14,9 +16,9 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
   let data = null;
   let stopped = false;
 
-  const filter = h('input.filter-input', { type: 'search', placeholder: 'Search apps…', 'aria-label': 'Search apps',
+  const filter = h('input.filter-input', { type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps',
     value: query.get('q') || '', oninput: () => { keepAddress(); drawGrid(); } });
-  const nodeSel = h('select', { 'aria-label': 'Node to install on', style: { width: 'auto' },
+  const nodeSel = h('select', { 'aria-label': 'Machine to install on', style: { width: 'auto' },
     onchange: () => { nodeId = nodeSel.value; keepAddress(); load(); } });
   const cats = h('div');
   const hw = h('div');
@@ -27,7 +29,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     if (nodeId) q.set('node', nodeId);
     if (filter.value.trim()) q.set('q', filter.value.trim());
     if (cat) q.set('cat', cat);
-    history.replaceState(null, '', `#/docker/install${q.size ? `?${q}` : ''}`);
+    history.replaceState(null, '', `#/store${q.size ? `?${q}` : ''}`);
   }
 
   function drawNodes() {
@@ -41,10 +43,10 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
   const node = () => nodes().find((n) => n.id === nodeId);
 
   async function load() {
-    clear(grid, loadingCard('Loading apps…'));
+    clear(grid, loadingCard('Loading apps'));
     clear(hw);
     data = null;
-    if (!nodeId) { clear(grid, errorNotice('No node is online.')); return; }
+    if (!nodeId) { clear(grid, errorNotice('No machine is online.')); return; }
     const want = nodeId;
     try {
       const d = await api.node(nodeId).get('/apps/catalog');
@@ -53,7 +55,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     } catch (e) {
       if (stopped || want !== nodeId) return;
       clear(grid, errorNotice(e.status === 404
-        ? `${node()?.name || 'This node'} runs an older dashboard without the app catalog. Update it first.`
+        ? `${node()?.name || 'This machine'} runs an older dashboard without the App store. Update it first.`
         : e));
       return;
     }
@@ -70,7 +72,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
   function drawHW() {
     const gpus = data.hardware.gpus || [];
     const usable = gpus.filter((g) => g.usable);
-    const where = node()?.name || 'this node';
+    const where = node()?.name || 'this machine';
     const items = [];
     if (usable.length) {
       items.push(h('span', icon('cpu', 15), h('strong', usable.map((g) => g.name).join(', ')),
@@ -87,20 +89,39 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     const q = filter.value.trim().toLowerCase();
     const apps = data.apps.filter((a) => (!cat || a.category === cat) &&
       (!q || `${a.name} ${a.description} ${a.category}`.toLowerCase().includes(q)));
-    clear(grid, apps.map((a) => appCard(a)), apps.length ? null : h('div.card.empty', 'No app matches.'));
+    clear(grid, !cat ? ownCard() : null, apps.map((a) => appCard(a)), apps.length ? null : h('div.card.empty', 'No app matches.'));
+  }
+
+  // Your own compose file, for anything the store doesn't have.
+  function ownCard() {
+    return h('div.catalog-card.own',
+      h('button.catalog-card-main', { type: 'button', onclick: async () => {
+        await openStackEditor({ api: api.node(nodeId), root: data.root || '~/docker', onDone: () => load() });
+      } },
+      h('div.catalog-card-head',
+        h('span.catalog-icon.generic', icon('file-code', 24)),
+        h('div.catalog-title', h('strong', 'Add your own app'), h('span.faint', 'Compose file'))),
+      h('p.catalog-desc', 'Not in the store? Paste or write a compose.yml and run it like any other app.')));
   }
 
   function appCard(a) {
     const inst = data.installed[a.id] || [];
+    const store = data.store || {};
+    const update = inst.some((name) => ['update', 'edited'].includes(store[name]?.state));
     const gpu = a.gpu && data.hardware.gpus.some((g) => g.usable && a.gpu.vendors.includes(g.vendor));
-    return h('button.catalog-card', { type: 'button', onclick: () => installDialog(a), 'aria-label': `Install ${a.name}` },
-      h('div.catalog-card-head',
-        h('img.catalog-icon', { src: `appicons/${a.icon}`, alt: '', loading: 'lazy', width: 44, height: 44 }),
-        h('div.catalog-title', h('strong', a.name), h('span.faint', a.category)),
-        h('div.catalog-badges',
-          inst.length ? h('span.badge.good', { title: `Installed as ${inst.join(', ')}` }, 'Installed') : null,
-          gpu ? h('span.badge', { title: a.gpu.use }, 'GPU') : null)),
-      h('p.catalog-desc', a.description));
+    return h('div.catalog-card', { class: inst.length ? 'installed' : '' },
+      h('button.catalog-card-main', { type: 'button', onclick: () => installDialog(a), 'aria-label': `Install ${a.name}` },
+        h('div.catalog-card-head',
+          h('img.catalog-icon', { src: `appicons/${a.icon}`, alt: '', loading: 'lazy', width: 44, height: 44 }),
+          h('div.catalog-title', h('strong', a.name), h('span.faint', a.category)),
+          h('div.catalog-badges', gpu ? h('span.badge', { title: a.gpu.use }, 'GPU') : null)),
+        h('p.catalog-desc', a.description)),
+      // Installed here already: straight to it. A second copy is still one click on the card.
+      inst.length ? h('div.catalog-card-foot',
+        h('span.status.good', 'Installed'),
+        update ? h('span.badge.update', { title: 'The App store has a newer version of this app. Go to the app to compare and pick.' }, 'Update') : null,
+        inst.map((name) => h('a.btn.small', { href: appURL(nodeId, name), title: `Go to ${name}` }, inst.length > 1 ? name : 'Go to app', icon('chevron-right', 13))))
+        : null);
   }
 
   async function installDialog(a) {
@@ -115,8 +136,7 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
   clear(el,
     h('div.page-head',
       h('div.row', menuButton(), h('div',
-        h('a.back-link', { href: '#/docker' }, '← Docker'),
-        h('h1', 'Install an app'),
+        h('h1', 'App store'),
         h('div.sub', 'Ready-made apps, set up for your hardware. Pick one to install it.'))),
       h('label.field.inline-field', 'Install on', nodeSel)),
     h('div.stack',
@@ -167,10 +187,10 @@ async function openInstall(a, n, nodeApi, data) {
       input = h('input', { type: 'number', min: 1, max: 65535, value: o.default || '', inputmode: 'numeric' });
     } else if (o.kind === 'folder') {
       input = h('input', { type: 'text', value: o.default || '', list: shares.id, spellcheck: false, autocapitalize: 'off' });
-      const browse = h('button.btn', { type: 'button', title: 'Pick a folder on the node or a network share', onclick: async () => {
+      const browse = h('button.btn', { type: 'button', title: 'Pick a folder on the machine or a network share', onclick: async () => {
         const v = await pickFolder(nodeApi, { title: o.label, home, mounts, current: input.value.trim(), inside: o.default?.startsWith('./') ? o.default : '' });
         if (v) { input.value = v; staleCompose(); }
-      } }, icon('folder', 15), 'Browse…');
+      } }, icon('folder', 15), 'Browse');
       inputs[o.id] = input;
       input.addEventListener('input', () => staleCompose());
       return h('div.field.catalog-folder', h('label', { for: `opt-${a.id}-${o.id}` }, o.label),
@@ -230,7 +250,10 @@ async function openInstall(a, n, nodeApi, data) {
   function staleCompose() { if (composeBox.open) renderCompose(); else rendered = false; }
   composeBox.addEventListener('toggle', () => { if (composeBox.open && !rendered) renderCompose(); });
 
+  const have = data.installed?.[a.id] || [];
   const body = h('div.stack', { 'data-wide': '1' },
+    have.length ? h('div.notice', `${a.name} is already on ${n.name} as ${have.join(', ')}. Installing again adds a second copy with its own name, port and folder. `,
+      h('a', { href: appURL(n.id, have[0]) }, `Go to ${have[0]}`)) : null,
     h('div.catalog-dialog-head',
       h('img.catalog-icon.big', { src: `appicons/${a.icon}`, alt: '', width: 56, height: 56 }),
       h('div',
@@ -281,7 +304,7 @@ const STEPS = [['saved', 'Saved'], ['pulling', 'Downloading'], ['starting', 'Sta
 
 // Follows an install from the first download to its containers settling, in one dialog
 // with its log, so nothing closes underneath. Closing it doesn't stop anything: the
-// app's row on the Docker page keeps showing what happens.
+// app's row on the Apps page keeps showing what happens.
 function installProgress(a, n, nodeApi, r) {
   const name = r.job?.stack;
   const steps = h('ol.stepper');
@@ -291,8 +314,9 @@ function installProgress(a, n, nodeApi, r) {
   let closeBtn = null;
   let open = true, t;
   const links = appLinks(a, n, r.ports);
-  const linkRow = () => links.length ? h('div.install-links', links.map(([label, url]) =>
-    h('a.btn.small', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 14), `Open ${label}`))) : null;
+  const linkRow = () => h('div.install-links',
+    links.map(([label, url]) => h('a.btn.small.primary', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', 14), `Open ${label}`)),
+    name ? h('a.btn.small', { href: appURL(n.id, name), onclick: () => closeBtn?.click() }, 'Go to the app page') : null);
   const notes = () => r.notes ? h('div.notice', { style: { whiteSpace: 'pre-wrap' } }, h('strong', 'Next steps'), '\n', r.notes) : null;
 
   function draw(job, text) {
@@ -309,16 +333,17 @@ function installProgress(a, n, nodeApi, r) {
     const items = [];
     if (phase === 'pulling' && p) {
       const pct = p.total > 0 ? p.done / p.total * 100 : 0;
-      items.push(h('div.row', h('span', p.image ? `Downloading ${p.image}` : 'Downloading images…'), h('span.spacer'),
+      items.push(h('div.row', h('span', p.image ? `Downloading ${p.image}` : 'Downloading images'), h('span.spacer'),
         h('span.faint', `${Math.min(p.imagesDone + 1, p.images)} of ${p.images} image${p.images === 1 ? '' : 's'}`)));
       items.push(progressBar(pct, 'Downloaded'));
-      items.push(h('div.faint', { style: { fontSize: '12.5px' } }, p.total ? `${bytes(p.done)} of ${bytes(p.total)}` : 'Starting the download…',
+      items.push(h('div.faint', { style: { fontSize: '12.5px' } }, p.total ? `${bytes(p.done)} of ${bytes(p.total)}` : 'Starting the download',
         p.layers ? ` · ${p.layersDone} of ${p.layers} layers` : ''));
     } else if (!finished) {
       items.push(h('div.row', h('span.spinner.small', { 'aria-hidden': 'true' }), h('span', stackJobLine(job))));
-      if (job.lastLine) items.push(h('div.faint.mono', { style: { fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, job.lastLine));
+      if (job.lastLine) items.push(h('div.faint.mono', { style: { fontSize: '12px', overflow: 'hidden', textOverflow: 'clip', whiteSpace: 'nowrap' } }, job.lastLine));
     } else if (failed) {
       items.push(h('div.notice.crit', job ? `${a.name} couldn't start: ${job.error}` : `Saved, but ${a.name} couldn't start: ${r.startError}`));
+      if (name) items.push(h('div.install-links', h('a.btn.small', { href: appURL(n.id, name), onclick: () => closeBtn?.click() }, 'Go to the app page')));
       details.open = true;
     } else if (job.warning) {
       items.push(h('div.notice.warn', `${a.name} started, but ${job.warning}. The details below say more.`));

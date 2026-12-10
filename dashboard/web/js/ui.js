@@ -90,6 +90,8 @@ const ICONS = {
     'list': 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
     'search': 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M21 21l-5-5',
     'power': 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0',
+    'sliders': 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+    'store': 'M4 9h16l-1.5-5h-13zM5 9v11h14V9M9.5 20v-6h5v6',
     'move': 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9 13h6M12.5 10.5 15 13l-2.5 2.5',
 };
 
@@ -169,7 +171,7 @@ export function confirmAction(title, message, label = 'Continue', danger = true)
 // A dialog with output that refreshes while something runs. fetch resolves to
 // { text, running, status } (status: an element or text shown above the output).
 export async function showLiveLog(title, fetch, { every = 2000, empty = 'No output.' } = {}) {
-  const pre = h('pre.output', { style: { maxHeight: '60vh' } }, 'Loading…');
+  const pre = h('pre.output', { style: { maxHeight: '60vh' } }, 'Loading');
   const head = h('div.live-status');
   let t, open = true, first = true;
   const tick = async () => {
@@ -177,7 +179,7 @@ export async function showLiveLog(title, fetch, { every = 2000, empty = 'No outp
     try {
       const r = await fetch();
       const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-      pre.textContent = r.text || (r.running ? 'Waiting for output…' : empty);
+      pre.textContent = r.text || (r.running ? 'Waiting for output' : empty);
       if (atBottom || first) pre.scrollTop = pre.scrollHeight;
       first = false;
       clear(head, r.status || null);
@@ -242,7 +244,7 @@ export function kv(pairs, cls = '') {
   return h('dl.kv', { class: cls }, pairs.filter(Boolean).map(([k, v]) => [h('dt', k), h('dd', v ?? '—')]));
 }
 
-export const loadingCard = (text = 'Loading…') => h('div.card.empty', text);
+export const loadingCard = (text = 'Loading') => h('div.card.empty', text);
 export const emptyState = (text, action) => h('div.empty', text, action ? [' ', action] : null);
 export const errorNotice = (e) => h('div.notice.warn', e?.message || String(e));
 
@@ -330,9 +332,9 @@ export function meter(pct, label) {
 export function switchProgress(p) {
   const name = (p?.about || '').split(',')[0] || p?.channel || 'the new image';
   const pct = p?.step === 'staging' ? 100 : p?.total ? p.done / p.total * 100 : 0;
-  const text = p?.step === 'staging' ? `Getting ${name} ready…`
+  const text = p?.step === 'staging' ? `Getting ${name} ready`
     : p?.total ? `Downloading ${name} · ${Math.round(pct)}%`
-    : `Starting the download of ${name}…`;
+    : `Starting the download of ${name}`;
   return { name, pct, text };
 }
 

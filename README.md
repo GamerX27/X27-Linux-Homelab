@@ -72,16 +72,16 @@ channel testing            # switch, then asks whether to reboot
 channel stable --reboot    # switch and reboot right away
 ```
 
-The dashboard does the same on a node's **Updates** page, or for several nodes at once from
-**Nodes → Switch channel…**. The switch applies after the reboot. Your data, containers and
+The dashboard does the same on a machine's **Updates** tab, or for several machines at once
+from the **Updates** page (**Switch channel**). The switch applies after the reboot. Your data, containers and
 settings stay; only the OS changes. To undo it, roll back (`sudo rpm-ostree rollback` or **Roll back** in the dashboard)
 before the next update.
 
 **Channels are tags now.** The images used to be tagged by Fedora version (`:45`, `:44`), with
 separate `x27-linux-homelab-testing` images for `testing`. Those are no longer supported. A machine
-still on one says so in `channel` and on its **Updates** page (and gets an **end of life** badge
-on **Nodes**). Move it with `channel stable` (or `channel testing`) or the **Move** button,
-then reboot. A machine whose `channel` is too old to know about tags can be moved by hand:
+still on one says so in `channel` and on its **Updates** tab (and its row on **Machines** says
+end of life). Move it with `channel stable` (or `channel testing`) or the **Move to current
+release** button on the **Updates** page, then reboot. A machine whose `channel` is too old to know about tags can be moved by hand:
 `sudo rpm-ostree rebase ostree-image-signed:docker://ghcr.io/gamerx27/x27-linux-homelab:stable`
 (`x27-linux-homelab-vm:stable` for a VM).
 
@@ -236,7 +236,7 @@ self-signed, so the browser warns once. `dashboard status` prints its fingerprin
 dashboard enable node   # prints a one-time pairing password
 ```
 
-Then in the UI: **Add node**, enter its address (add `:port` if it isn't 9090) and the
+Then in the UI: **Add machine** (on the **Machines** page), enter its address (add `:port` if it isn't 9090) and the
 password. To use the terminal on a node, your user needs an account in `wheel` there too.
 
 > **Security:** anyone who logs in has root-level control. The image has no firewall, so keep
@@ -244,23 +244,30 @@ password. To use the terminal on a node, your user needs an account in `wheel` t
 
 ### What you can do
 
-**The sidebar is the map.** Every feature has one place in it, and the pages that work on a
-single node — Docker (except Stacks), Files and System — share one layout: section pills, the
-section's tools, and a node picker on the far right. The picker is remembered once for the
-whole browser, so moving between these pages keeps the node; the `?node=<id>` in the address
-always wins, so links and reloads land where they point.
+**The sidebar is a list of things you want to do.** A machine is a filter, not a place: with a
+single machine, nothing about machines shows at all. Each page keeps its own address, and the
+`?node=<id>` in it always wins, so links and reloads land where they point. Old addresses
+(`#/docker`, `#/nodes`, `#/system` and the old node tabs) still redirect to where those pages
+went.
 
-- **Home:** every node at a glance, with what needs attention.
-- **Nodes:** every node with its version and channel: add, rename and remove nodes, update the
-  OS on several at once, switch their channel, and update containers on all of them.
-- **Docker:** **Stacks** shows every node's compose stacks and their containers, one section
-  per node, behind a single filter: start, stop, update, edit, remove, back up, move to another
-  node (see [Moving an app](#moving-an-app-to-another-node)), with
-  logs per container or for a whole stack merged by time: search, follow, stdout/stderr, errors
-  and warnings highlighted, download. **Custom compose…** writes or edits a `compose.yml` on any
-  node from here, so no node has to be opened first. **Backups** (apps archived on a schedule or
-  now, kept per app), **Images** and **Volumes & networks** for cleanup, and **Engine** (the
-  Docker engine on or off) work on one node at a time.
+- **Home:** what needs you — offline machines, OS and app updates, apps with a problem — and
+  then your apps as tiles with an Open button.
+- **Apps:** every installed app on every machine, one flat list: one row per app (a compose
+  project), with search, filters for running, stopped, problems and updates, and a machine
+  filter. Click a row for the app's own page: Open, Start, Update, Restart, Stop, **Edit
+  compose**, and the rest (back up now, [move to another machine](#moving-an-app-to-another-machine),
+  remove) under **⋯**, with the app's containers and live logs inline — per container or for the
+  whole app merged by time: search, follow, stdout/stderr, errors and warnings highlighted,
+  download. Containers started outside the dashboard are grouped as "Other containers", one row
+  per machine. A small **Advanced** row holds **Backups** (apps archived on a schedule or now,
+  kept per app), **Images**, **Volumes & networks** and **Docker settings** (the Docker engine
+  on or off), each on one machine at a time.
+- **App store:** the built-in apps as a grid of cards. Apps you have are marked **Installed**
+  with a link to the app; when the store's version of an installed app changed, it gets an
+  **Update** badge. With 2+ machines, an **Install on** picker sits in the page header.
+  **Add your own app**, the first card, is the plain editor: write or paste your own
+  `compose.yml` and pick the machine it goes on. See [Apps (compose stacks)](#apps-compose-stacks)
+  for what happens on install, and the paragraph on store updates below.
 - **Files:** your home folder and network shares, like a desktop file manager: list or grid
   view with image thumbnails, a sidebar with Home, the shares and folders you pin,
   click/Ctrl/Shift to select, double-click to open, right-click for actions, keyboard (arrows,
@@ -270,38 +277,42 @@ always wins, so links and reloads land where they point.
   where it goes and what happens to files that already exist), in the background with progress
   and Cancel. The **Network shares** section mounts NFS and SMB shares from a NAS under
   `/var/mnt` for your containers: add, test, mount, unmount, remove.
-- **System:** one node at a time: **General** (hostname, time zone, network time, and other
-  services like smartd and the QEMU guest agent on or off), **Network** (IPv4 per connection,
-  DHCP or static, gateway, DNS, undone after 2 minutes unless kept; the dashboard's addresses,
-  port and certificate fingerprint; the SSH server; NetBird — the virtual IP is under
+- **Updates:** the one page for OS and app updates, for every machine: which machine has an
+  update, updating several at once, moving end-of-life machines to the current release,
+  switching channel, and container image updates on all of them.
+- **Machines:** one card per machine (status, CPU, memory, apps), with **Add machine** to pair a
+  new one. A machine's page holds everything about that machine and nothing else:
+  **Overview** (CPU, memory, disks, network, temperatures, uptime, OS version), **Updates**
+  (the current OS image, an available update, the last update and its log; update or roll back,
+  **automatic updates** on a schedule, **Gotify messages** about updates and failed backups, and
+  the release channel), **General** (hostname, time zone, network time, and other services like
+  smartd and the QEMU guest agent on or off), **Network** (IPv4 per connection, DHCP or static,
+  gateway, DNS, undone after 2 minutes unless kept; the dashboard's addresses, port and
+  certificate fingerprint; the SSH server; NetBird — the virtual IP is under
   [Cluster](#cluster)), **Users** (wheel and docker membership, login shell, password, lock,
   add and delete, and the boot services that set them for every user), **Logs** (the system
   journal, the kernel, or one service; filter, follow live, download), **Terminal** (a shell in
   the browser, as your user; if the connection drops or you leave the page, the shell and what
   runs in it keep going for 15 minutes, and the page reconnects with the output it missed), and
   **Export & import** (every app's config plus the server's own settings in one file, and
-  restoring it here or on a new server).
-- **Updates:** the OS image across the fleet: which node has an update, and updating several at
-  once.
-- **Settings** holds the pages that belong to no single node, one menu on the left:
+  restoring it here or on a new server). The **⋯** menu reboots or shuts the machine down. With
+  a single machine, **Machines** opens that machine's page directly.
+- **Settings** holds the pages that belong to no single machine, one menu on the left:
   **Cluster** (a [virtual IP](#cluster) with two or more member nodes and
   [shares mounted on every node](#cluster-shares)),
   **Integrations** (AI clients and API tokens), **Activity** (who changed what and when, on every
-  node or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
+  machine or one: dashboard actions, API token (MCP) actions, logins and pairings, and whether each
   worked), and **Account** (picture, theme, logging out). Your sidebar picture comes from
   [Gravatar](https://gravatar.com): click your name (opens **Settings → Account**) and pick
   **Change…**. Only a hash of your email is stored.
 
-**For each node:** the page holds **Overview** (CPU, memory, disks, network, temperatures,
-uptime, OS version) and **Updates** (the current OS image, an available update, the last
-update and its log; update or roll back, **automatic updates** on a schedule, **Gotify
-messages** about updates and failed backups, and the release channel), plus shortcut buttons to
-that node's Docker, Files, System and Terminal. The title bar's **⋯** menu reboots or shuts
-the node down.
-
-Each hub section has its own address, like `#/system/logs?node=<node>`, so a reload stays on
-it. Old addresses (the node tabs, Backup, Storage, System → Settings, Features, Activity) still
-lead to where those pages went.
+**Store updates reach installed apps.** An install saves its answers (ports, folders, GPU) and
+what the store wrote. When a newer dashboard changes an app's template, an app whose compose
+file you never edited is updated by itself the next time the dashboard starts: the old files
+are backed up in the app's folder, your `.env` keeps its values (new keys are added), a running
+app is recreated, and the app page says what changed, with Undo. An app you edited isn't
+touched: it shows a **Store update** with a side-by-side view of your file and the store's, and
+you pick **Use store version** or **Keep mine**.
 
 ### Cluster
 
@@ -356,33 +367,34 @@ services:
     ports: ["8096:8096"]
 ```
 
-Moving Jellyfin to another node only carries `./config`; the media stays on the NAS.
-Moving an app to a node that doesn't have a `/var/mnt/<name>` it uses is refused. The stack
+Moving Jellyfin to another machine only carries `./config`; the media stays on the NAS.
+Moving an app to a machine that doesn't have a `/var/mnt/<name>` it uses is refused. The compose
 editor's **Insert share path** adds the line for a share.
 
-### Moving an app to another node
+### Moving an app to another machine
 
-On **Docker**, a stack's **⋯ → Move to another node…** moves it with its folder
-(`~/docker/<app>`) and the named Docker volumes it uses. The dialog first checks both nodes:
-how much it copies, that there's room, that the folder, volumes and ports are free on the new
-node, and what won't come along (bind mounts outside the app's folder, unnamed volumes, volumes
-of other drivers).
+On its own page (under **Apps**), an app's **⋯ → Move to another machine** moves it with its
+folder (`~/docker/<app>`) and the named Docker volumes it uses. The dialog first checks both
+machines: how much it copies, that there's room, that the folder, volumes and ports are free on
+the new machine, and what won't come along (bind mounts outside the app's folder, unnamed
+volumes, volumes of other drivers).
 
-The app is stopped while it's copied. The main node streams it straight from one node to the
-other, without storing it. Then the app is started on the new node, and its containers are
-checked to see that they keep running. If it doesn't start there, the copy on the new node is
-removed and the app is started again where it was. The old copy is left stopped and marked
-**moved to …**. Remove it once the new one works, or tick **Delete it … once it runs** to have
-it removed for you. A move in progress is lost if the main node's dashboard restarts.
+The app is stopped while it's copied. The main machine streams it straight from one machine to
+the other, without storing it. Then the app is started on the new machine, and its containers
+are checked to see that they keep running. If it doesn't start there, the copy on the new
+machine is removed and the app is started again where it was. The old copy is left stopped and
+marked **moved to** the new machine. Remove it once the new one works, or tick **Delete it and
+its data** in the move dialog to have it removed for you. A move in progress is lost if the
+main machine's dashboard restarts.
 
 ### Apps (compose stacks)
 
 An app is a folder in `~/docker/<name>/` with a `compose.yml`, the same folders
-`docker-compose-update` uses. The Docker page also shows compose projects running from other
+`docker-compose-update` uses. The Apps page also shows compose projects running from other
 places.
 
-- **Install app:** pick one of the built-in apps (Jellyfin, Immich, Home Assistant, Paperless-ngx,
-  Vaultwarden, Nextcloud, the *arr apps and more) from a grid with icons and descriptions, choose the node,
+- **App store:** pick one of the built-in apps (Jellyfin, Immich, Home Assistant, Paperless-ngx,
+  Vaultwarden, Nextcloud, the *arr apps and more) from a grid with icons and descriptions, choose the machine,
   ports and folders (network shares are suggested), and install. Nothing is fetched from an outside
   catalog: the apps live in `dashboard/internal/catalog/apps/`, one folder per app.
   - **Hardware acceleration:** the node's GPUs are detected the way
@@ -400,8 +412,8 @@ places.
   - Installing shows each step live: the image downloads with a progress bar, starting the
     containers, and checking that they stay up, with the log in the same dialog. Hiding it
     doesn't stop anything; the app's row keeps showing the progress.
-  - **Custom compose…** on the Docker page is the plain editor: write or paste your own `compose.yml`
-    and pick the node it goes on.
+  - **Add your own app** (the App store's first card, or **Add your own** on the Apps page) is
+    the plain editor: write or paste your own `compose.yml` and pick the machine it goes on.
 - **Saving** checks the file with `docker compose config` first and keeps the old version as
   `compose.yml.bak`.
 - **Pull & recreate** and **Update** get newer images and recreate the containers. Data in

@@ -12,24 +12,24 @@ const fmt = (ms) => new Date(ms).toLocaleString([], { month: 'short', day: '2-di
 function viaEl(via) {
   if (!via) return h('span.faint', '—');
   if (via.startsWith('token:')) return h('span.badge', { title: 'An API token (MCP)' }, icon('key', 12), via.slice(6));
-  if (via === 'main node') return h('span.faint', 'main node');
+  if (via === 'main node') return h('span.faint', 'main machine');
   return h('span.faint', via);
 }
 
 export function renderActivity(el, { nodes, menuButton, query }) {
   let stopped = false, entries = [], more = false, loading = false;
   // '' is every node; otherwise a node id ('local' for the main node).
-  const scope = h('select.log-select', { 'aria-label': 'Nodes' }, h('option', { value: '' }, 'All nodes'));
+  const scope = h('select.log-select', { 'aria-label': 'Machines' }, h('option', { value: '' }, 'All machines'));
   const fillScope = () => {
     const cur = scope.value;
-    clear(scope, h('option', { value: '' }, 'All nodes'),
+    clear(scope, h('option', { value: '' }, 'All machines'),
       nodes().filter((n) => !n.absent).map((n) => h('option', { value: n.local ? 'local' : n.id }, n.name)));
     scope.value = [...scope.options].some((o) => o.value === cur) ? cur : '';
   };
   const failed = h('label.check-row.muted.inline-check',
     h('input', { type: 'checkbox', onchange: () => load() }), 'Only failures');
   const user = h('select.log-select', { 'aria-label': 'User' }, h('option', { value: '' }, 'Everyone'));
-  const search = h('input.filter-input', { type: 'search', placeholder: 'Search actions…', spellcheck: false, 'aria-label': 'Search' });
+  const search = h('input.filter-input', { type: 'search', placeholder: 'Search actions', spellcheck: false, 'aria-label': 'Search' });
   const info = h('span.faint.log-count');
   const body = h('div');
   const users = new Set();
@@ -43,7 +43,7 @@ export function renderActivity(el, { nodes, menuButton, query }) {
 
   clear(el,
     h('div.page-head', h('div.row', menuButton(), h('div', h('h1', 'Activity'),
-      h('div.sub', 'Who changed what and when, on every node: dashboard actions, API tokens (MCP), logins and pairings.')))),
+      h('div.sub', 'Who changed what and when, on every machine: dashboard actions, API tokens (MCP), logins and pairings.')))),
     h('div.card',
       h('div.row.log-tools', scope, user, search, failed, h('span.spacer'), info),
       body));
@@ -94,7 +94,7 @@ export function renderActivity(el, { nodes, menuButton, query }) {
     clear(body,
       unreachable.length ? h('div.notice.warn', `Couldn't reach ${unreachable.join(', ')}; their activity is missing.`) : null,
       rows.length ? h('div.table-wrap', h('table.activity-table',
-        h('thead', h('tr', h('th', 'When'), all ? h('th', 'Node') : null, h('th', 'Who'), h('th', 'Through'), h('th', 'What'), h('th', ''))),
+        h('thead', h('tr', h('th', 'When'), all ? h('th', 'Machine') : null, h('th', 'Who'), h('th', 'Through'), h('th', 'What'), h('th', ''))),
         h('tbody', rows)))
         : h('div.empty', 'Nothing recorded yet. Changes made from now on show up here.'),
       more ? h('div.row.load-more',

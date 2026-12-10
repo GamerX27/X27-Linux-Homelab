@@ -4,11 +4,11 @@ import { startUpdate } from './rollout.js';
 import { featureCards } from './features.js';
 
 const PHASE = {
-  checking: 'Checking for an update…',
-  downloading: 'Downloading the update…',
+  checking: 'Checking for an update',
+  downloading: 'Downloading the update',
   staged: 'Update downloaded, reboot to apply',
-  rebooting: 'Rebooting into the update…',
-  verifying: 'Back up, checking the new image…',
+  rebooting: 'Rebooting into the update',
+  verifying: 'Back up, checking the new image',
 };
 
 async function showLog(api, name) {
@@ -23,8 +23,8 @@ async function showLog(api, name) {
 // channel it follows. Container image updates live in the Docker hub.
 export function renderUpdates(el, { api, node, refreshNodes }) {
   let timer, chTimer, stopped = false;
-  const osCard = h('div.card', h('div.empty', 'Loading…'));
-  const chCard = h('div.card', h('div.empty', 'Loading…'));
+  const osCard = h('div.card', h('div.empty', 'Loading'));
+  const chCard = h('div.card', h('div.empty', 'Loading'));
   clear(el, h('div.stack', osCard, featureCards(api, node, { autoupdate: true, gotify: true }), chCard));
   let channelState = null;
 
@@ -46,14 +46,14 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
   function drawOS(s, inRollout) {
     const head = h('div.card-head', h('h2', 'Operating system image'));
     if (!s.supported) {
-      clear(osCard, head, h('div.notice', s.error || 'Not available on this node.'));
+      clear(osCard, head, h('div.notice', s.error || 'Not available on this machine.'));
       return;
     }
     const c = s.check || {};
     const job = s.job;
     let status;
-    if (s.updating) status = h('span.status.warn', PHASE[job?.phase] || 'Updating…', s.progress ? h('span.muted', ` · ${s.progress}`) : null);
-    else if (c.checking) status = h('span.status.idle', 'Checking…');
+    if (s.updating) status = h('span.status.warn', PHASE[job?.phase] || 'Updating', s.progress ? h('span.muted', ` · ${s.progress}`) : null);
+    else if (c.checking) status = h('span.status.idle', 'Checking');
     else if (c.error) status = h('span.status.crit', 'Check failed');
     else if (s.staged && switchTarget(s)) status = h('span.status.warn', `Switch to ${switchTarget(s)} downloaded, reboot to apply`);
     else if (s.staged) status = h('span.status.warn', 'Update downloaded, reboot to apply');
@@ -91,7 +91,7 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
           h('td', d.booted ? h('span.badge.good', 'running') : d.staged ? h('span.badge.warn', 'staged') : h('span.badge', 'previous'),
             d.pinned ? h('span.badge.gap-left', 'pinned') : null),
           h('td.mono', d.version || '—'),
-          h('td', h('div.mono', d.image || '—'), d.digest ? h('div.sub.mono', d.digest.slice(0, 19) + '…') : null),
+          h('td', h('div.mono', d.image || '—'), d.digest ? h('div.sub.mono', d.digest.slice(0, 19) + '') : null),
           h('td.num-cell.muted', d.timestamp ? new Date(d.timestamp * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—')))))));
   }
 
@@ -128,7 +128,7 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
   function drawChannel(c) {
     const head = h('div.card-head', h('h2', 'Release channel'));
     if (!c.available) {
-      clear(chCard, head, h('div.notice', c.error || 'Not available on this node.'));
+      clear(chCard, head, h('div.notice', c.error || 'Not available on this machine.'));
       return;
     }
     head.append(c.current ? h(c.outdated ? 'span.badge.crit' : 'span.badge.good', c.current) : h('span.badge', 'unknown image'));
@@ -173,8 +173,8 @@ export function renderUpdates(el, { api, node, refreshNodes }) {
       }).catch(() => {});
     }
     clear(chCard, head,
-      h('p.card-intro', 'Which image this node follows. Updates only come from its channel. ',
-        'On the node itself, ', h('code', 'channel'), ' does the same.'),
+      h('p.card-intro', 'Which image this machine follows. Updates only come from its channel. ',
+        'On the machine itself, ', h('code', 'channel'), ' does the same.'),
       c.switching ? (() => {
         const p = switchProgress(c.progress);
         return h('div.notice.warn.space-below',

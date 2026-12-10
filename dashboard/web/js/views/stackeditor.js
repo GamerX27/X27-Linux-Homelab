@@ -32,8 +32,8 @@ const actionOf = (j) => STACK_ACTION[j.action] || { ing: 'Working', done: 'done'
 export const stackJobRunning = (j) => !!j && !j.finishedAt;
 
 // "Starting…" / "Checking containers…" while a job runs.
-export const stackJobLine = (j) => j.phase === 'checking' ? 'Checking containers…'
-  : j.phase === 'pulling' ? 'Downloading images…' : j.phase === 'starting' ? 'Starting containers…' : `${actionOf(j).ing}…`;
+export const stackJobLine = (j) => j.phase === 'checking' ? 'Checking containers'
+  : j.phase === 'pulling' ? 'Downloading images' : j.phase === 'starting' ? 'Starting containers' : `${actionOf(j).ing}`;
 
 // How a finished job ended, as one sentence.
 export function stackJobResult(j) {
@@ -56,7 +56,7 @@ export function showStackLog(api, name) {
   return showLiveLog(`Log: ${name}`, async () => {
     const r = await api.get(`/docker/stacks/${encodeURIComponent(name)}/log`);
     return { text: r.text, running: stackJobRunning(r.job), status: stackJobStatus(r.job) };
-  }, { every: 1500, empty: 'Nothing has run on this stack yet.' });
+  }, { every: 1500, empty: 'Nothing has run on this app yet.' });
 }
 
 // Create (no name) or edit a stack in ~/docker/<name>/. Resolves true when something was saved.
@@ -84,7 +84,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
 
   // Shares mounted on this node: one line puts the same /var/mnt/<name> path on any node that
   // has the share (every node, for a cluster share).
-  const shareSel = h('select', { 'aria-label': 'Insert share path', style: { width: 'auto' } }, h('option', { value: '' }, 'Insert share path…'));
+  const shareSel = h('select', { 'aria-label': 'Insert share path', style: { width: 'auto' } }, h('option', { value: '' }, 'Insert share path'));
   api.get('/storage/mounts').then((r) => {
     const ms = r.mounts || [];
     if (!ms.length) { shareSel.replaceChildren(h('option', { value: '' }, 'No network shares on this node')); shareSel.disabled = true; return; }
@@ -114,7 +114,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
     envBox,
     h('p.faint', { style: { margin: 0, fontSize: '12.5px' } },
       'Checked with ', h('code', 'docker compose config'), ' before saving. Relative paths like ',
-      h('code', './data'), ' are inside the stack folder.' + (create ? '' : ' The previous version is kept as .bak. Save & recreate uses the images already on the node; Pull & recreate gets newer ones.'),
+      h('code', './data'), ' are inside the app\'s folder.' + (create ? '' : ' The previous version is kept as .bak. Save & recreate uses the images already on the machine; Pull & recreate gets newer ones.'),
       ' Ctrl+S saves without closing.'),
     err);
 
@@ -144,7 +144,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
       }
       // A node that runs it while answering (older versions).
       toast(start ? `${stackName}: saved and ${wasCreate ? 'started' : 'recreated'}.` : `${stackName}: saved.`);
-      if (start && r.output) modal(`Stack ${stackName}`, h('pre.output', r.output), [{ label: 'Close', value: true, class: 'primary' }]);
+      if (start && r.output) modal(`${stackName}`, h('pre.output', r.output), [{ label: 'Close', value: true, class: 'primary' }]);
       onDone?.();
       return true;
     } catch (e) {
@@ -162,7 +162,7 @@ export async function openStackEditor({ api, root, name, onDone }) {
     });
   }
 
-  const v = await modal(create ? 'New stack' : `Edit ${name}`, body, [
+  const v = await modal(create ? 'Add your own app' : `Edit ${name}`, body, [
     { label: 'Cancel', value: false },
     { label: 'Save', onclick: save(false) },
     { label: create ? 'Save & start' : 'Save & recreate', class: 'primary', onclick: save(true) },

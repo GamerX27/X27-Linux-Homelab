@@ -19,7 +19,7 @@ function checkPairPassword(raw) {
 }
 
 export function addNodeDialog(onDone) {
-  const addr = h('input', { type: 'text', placeholder: '192.168.1.20 or node.lan:9090', autocomplete: 'off', spellcheck: false });
+  const addr = h('input', { type: 'text', placeholder: '192.168.1.20 or machine.lan:9090', autocomplete: 'off', spellcheck: false });
   const pw = h('input', { type: 'text', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX', autocomplete: 'off', spellcheck: false,
     class: 'mono', style: { textTransform: 'uppercase' } });
   const name = h('input', { type: 'text', placeholder: 'Defaults to its hostname', autocomplete: 'off' });
@@ -32,16 +32,16 @@ export function addNodeDialog(onDone) {
     h('label.field', 'Pairing password', pw),
     h('label.field', 'Name (optional)', name),
     err);
-  return modal('Add node', body, [
+  return modal('Add machine', body, [
     { label: 'Cancel', value: null },
     { label: 'Pair', class: 'primary', onclick: async () => {
       err.textContent = checkPairPassword(pw.value);
       if (err.textContent) return false;
       try {
         const n = await api.post('/api/nodes', { address: addr.value, password: pw.value, name: name.value });
-        await modal('Node paired', h('div.stack',
+        await modal('Machine paired', h('div.stack',
           h('p', `${n.name} (${n.address}) is paired.`),
-          h('p.muted', 'Check that this certificate fingerprint matches what ', h('code', 'dashboard status'), ' shows on the node:'),
+          h('p.muted', 'Check that this certificate fingerprint matches what ', h('code', 'dashboard status'), ' shows on the machine:'),
           h('code.wrap', n.fingerprint)), [{ label: 'Done', value: true, class: 'primary' }]);
         onDone?.();
         return n;
@@ -57,9 +57,9 @@ export function addNodeDialog(onDone) {
 export function nodeActions(n, refreshNodes) {
   if (n.local || n.absent) return [];
   return [
-    { label: 'Rename…', onclick: async () => {
+    { label: 'Rename', onclick: async () => {
       const input = h('input', { type: 'text', value: n.name });
-      const v = await modal('Rename node', h('label.field', 'Name', input), [
+      const v = await modal('Rename machine', h('label.field', 'Name', input), [
         { label: 'Cancel', value: null },
         { label: 'Save', class: 'primary', onclick: async () => {
           try { await api.post(`/api/nodes/${n.id}/rename`, { name: input.value }); } catch (ex) { toast(ex.message, true); return false; }
@@ -67,12 +67,12 @@ export function nodeActions(n, refreshNodes) {
         } }]);
       if (v) refreshNodes();
     } },
-    { label: 'Change port…', onclick: () => nodePortDialog(n, refreshNodes) },
+    { label: 'Change port', onclick: () => nodePortDialog(n, refreshNodes) },
     { sep: true },
-    { label: 'Remove…', danger: true, onclick: async () => {
-      if (!await confirmAction('Remove node', `Remove ${n.name}? It forgets this main node's token; pair again with a new password from `
-        + '`dashboard pair` on the node.', 'Remove')) return;
-      try { await api.del(`/api/nodes/${n.id}`); toast(`${n.name} removed.`); location.hash = '#/nodes'; refreshNodes(); } catch (ex) { toast(ex.message, true); }
+    { label: 'Remove', danger: true, onclick: async () => {
+      if (!await confirmAction('Remove machine', `Remove ${n.name}? It forgets this main machine's token; pair again with a new password from `
+        + '`dashboard pair` on the machine.', 'Remove')) return;
+      try { await api.del(`/api/nodes/${n.id}`); toast(`${n.name} removed.`); location.hash = '#/machines'; refreshNodes(); } catch (ex) { toast(ex.message, true); }
     } },
   ];
 }
@@ -88,8 +88,8 @@ export function osState(n) {
   // It answered late and this is its last summary that did arrive on time.
   if (n.stale) return ['warn', 'Online · slow to answer', 'Slow to answer'];
   if (!s) return ['idle', 'Online', '—']; // it answered, but hasn't said what it runs yet
-  if (s.updating) return ['warn', 'Updating OS…', 'Updating…'];
-  if (s.channelSwitch) return ['warn', `Downloading ${switchProgress(s.channelSwitch).name}…`, `Downloading ${switchProgress(s.channelSwitch).name}…`];
+  if (s.updating) return ['warn', 'Updating OS', 'Updating'];
+  if (s.channelSwitch) return ['warn', `Downloading ${switchProgress(s.channelSwitch).name}`, `Downloading ${switchProgress(s.channelSwitch).name}`];
   if (s.updateStaged) return ['warn', 'Reboot to finish the update', 'Reboot to finish'];
   if (s.channelOutdated) return ['crit', 'OS end of life', 'End of life'];
   if (autoPending(s)) return ['good', `Online · updates ${nextRun(s.autoUpdateNext)}`, `Installs ${nextRun(s.autoUpdateNext)}`];
@@ -121,21 +121,21 @@ export function nodeTable(list, { refreshNodes, manage = false }) {
       onkeydown: (e) => { if (open && e.key === 'Enter' && e.target === e.currentTarget) location.hash = open; } },
     h('td',
       h('div.row.tight', h('strong', n.name),
-        n.standIn ? h('span.badge.warn', { title: 'Holds the virtual IP and shows the main node\'s dashboard while it\'s away' }, 'standing in')
+        n.standIn ? h('span.badge.warn', { title: 'Holds the virtual IP and shows the main machine\'s dashboard while it\'s away' }, 'standing in')
         : n.local || n.absent ? h('span.badge', 'main') : null,
         s?.channel && s.channel !== 'stable' ? h('span.badge.warn', { title: 'Release channel' }, s.channel) : null),
-      h('div.faint.small', n.local ? 'this node' : n.address || 'main node')),
+      h('div.faint.small', n.local ? 'this machine' : n.address || 'main machine')),
     h('td', h('span.status', { class: cls, title: up ? null : n.error || null }, text)),
     h('td.usage-cell', up ? usage(s.cpuPercent) : h('span.faint', '—')),
     h('td.usage-cell', up ? usage(memPct) : h('span.faint', '—')),
     h('td', up ? h('div.row.tight',
       h('span', { class: s.containers && s.running < s.containers ? 'warn-text' : '' }, `${s.running}/${s.containers} running`),
-      s.containersUpdating ? h('a.badge.updating', { href: `#/docker?node=${encodeURIComponent(n.id)}` }, 'updating')
-      : s.containerUpdates ? h('a.badge.update', { href: `#/docker?node=${encodeURIComponent(n.id)}` },
+      s.containersUpdating ? h('a.badge.updating', { href: `#/apps?node=${encodeURIComponent(n.id)}` }, 'updating')
+      : s.containerUpdates ? h('a.badge.update', { href: `#/apps?node=${encodeURIComponent(n.id)}` },
         `${s.containerUpdates} update${s.containerUpdates > 1 ? 's' : ''}`) : null) : h('span.faint', '—')),
     h('td.actions', items.length ? menu(items, `Actions for ${n.name}`) : open ? icon('chevron-right', 16) : null));
   });
-  return table(['Name', 'Status', 'CPU', 'Memory', 'Apps', ''], rows, 'Loading…', 'node-table');
+  return table(['Name', 'Status', 'CPU', 'Memory', 'Apps', ''], rows, 'Loading', 'node-table');
 }
 
 // A paired node's dashboard port: the node restarts on it and the main node follows.
@@ -144,8 +144,8 @@ async function nodePortDialog(n, refreshNodes) {
   const port = h('input', { type: 'number', min: 1, max: 65535, value: cur });
   const err = h('div.error-text');
   const v = await modal(`Port of ${n.name}`, h('div.stack',
-    h('p.muted', 'The node\'s dashboard restarts on the new port, and this main node reaches it there from now on. '
-      + 'Like ', h('code', 'dashboard port'), ' on the node.'),
+    h('p.muted', 'The machine\'s dashboard restarts on the new port, and this main machine reaches it there from now on. '
+      + 'Like ', h('code', 'dashboard port'), ' on the machine.'),
     h('label.field', 'Port', port), err), [
     { label: 'Cancel', value: null },
     { label: 'Change port', class: 'primary', onclick: async () => {
@@ -162,25 +162,25 @@ async function channelDialog(nodes, refreshNodes) {
   // The list comes from the `channel` command on a node, so it's never out of date here.
   let opts;
   try { opts = (await api.get(`/api/n/${nodes[0].id}/os/channel`)).channels; } catch (e) { toast(e.message, true); return; }
-  if (!opts?.length) { toast('The channel command isn\'t available on these nodes.', true); return; }
+  if (!opts?.length) { toast('The channel command isn\'t available on these machines.', true); return; }
   const sel = h('select', opts.map((c) => h('option', { value: c.name }, `${c.name} · ${c.about}`)));
   const boxes = nodes.map((n) => h('label.check-row', h('input', { type: 'checkbox', value: n.id }),
     h('span', h('strong', n.name), h('span.muted', ` · now ${n.summary.channel || 'unknown'}`))));
   const err = h('div.error-text');
   const out = h('ul.progress-list');
   return modal('Switch channel', h('div.stack',
-    h('p.muted', 'The chosen nodes download the other channel\'s image now and run it after their next reboot. '
+    h('p.muted', 'The chosen machines download the other channel\'s image now and run it after their next reboot. '
       + 'Data, containers and settings stay. Reboot them from their Updates tab, or roll back there before the next update to undo it.'),
     h('label.field', 'Channel', sel),
     h('div.stack.tight', boxes), out, err),
   [{ label: 'Close', value: false }, { label: 'Switch', class: 'primary', onclick: async () => {
     const ids = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
-    if (!ids.length) { err.textContent = 'Choose at least one node.'; return false; }
+    if (!ids.length) { err.textContent = 'Choose at least one machine.'; return false; }
     err.textContent = '';
     clear(out);
     await Promise.all(ids.map(async (id) => {
       const n = nodes.find((x) => x.id === id);
-      const li = h('li', h('span.status.idle', n.name), h('span.muted', 'Starting…'));
+      const li = h('li', h('span.status.idle', n.name), h('span.muted', 'Starting'));
       out.append(li);
       try {
         await api.post(`/api/n/${id}/os/channel`, { channel: sel.value });
@@ -242,7 +242,7 @@ export async function runContainerUpdates(ctNodes, refreshNodes) {
   const set = setProgress;
   progress.busy.ct = true; progress.ct.clear();
   await Promise.all(ctNodes.map(async (n) => {
-    set('ct', n.id, 'idle', 'Updating…');
+    set('ct', n.id, 'idle', 'Updating');
     try {
       const base = `/api/n/${n.id}/docker/updates`;
       const r = await api.post(`${base}/apply-all`);
@@ -272,19 +272,19 @@ export async function updateDialog(candidates) {
   const boxes = candidates.map((n) => {
     const box = h('input', { type: 'checkbox', checked: true, value: n.id });
     const to = n.summary.updateStaged && !n.summary.updateAvailable ? 'downloaded update' : release(n.summary.updateVersion) || 'newer image';
-    return h('label.check-row', box, h('span', h('strong', n.name), n.local ? ' (main node, goes last)' : '',
+    return h('label.check-row', box, h('span', h('strong', n.name), n.local ? ' (main machine, goes last)' : '',
       autoPending(n.summary) ? ` (installs on its own ${nextRun(n.summary.autoUpdateNext)})` : '',
       h('span.muted', ` · ${release(n.summary.version) || '?'} → ${to}`)));
   });
   const err = h('div.error-text');
   return modal('Update OS', h('div.stack',
-    h('p.muted', 'The nodes download the new image at the same time. Then they reboot one at a time, and each '
-      + 'one has to come back on the new image before the next one goes. If a node fails, the update stops there. Containers restart with their node.'),
+    h('p.muted', 'The machines download the new image at the same time. Then they reboot one at a time, and each '
+      + 'one has to come back on the new image before the next one goes. If a machine fails, the update stops there. Containers restart with their machine.'),
     h('div.stack.tight', boxes),
     err),
   [{ label: 'Cancel', value: false }, { label: 'Update', class: 'primary', onclick: async () => {
     const ids = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
-    if (!ids.length) { err.textContent = 'Choose at least one node.'; return false; }
+    if (!ids.length) { err.textContent = 'Choose at least one machine.'; return false; }
     try { await startUpdate(ids); } catch (e) { err.textContent = e.message; return false; }
     return true;
   } }]);
@@ -314,7 +314,7 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
   const osCheck = h('button.btn.small', { disabled: progress.busy.os, onclick: async () => {
     progress.busy.os = true; progress.os.clear();
     await Promise.all(osImage.map(async (n) => {
-      set('os', n.id, 'idle', 'Checking…');
+      set('os', n.id, 'idle', 'Checking');
       try {
         await api.post(`/api/n/${n.id}/os/check`);
         let st;
@@ -328,21 +328,21 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
     }));
     progress.busy.os = false;
     refreshNodes();
-  } }, icon('refresh', 14), 'Check all nodes');
+  } }, icon('refresh', 14), 'Check all machines');
 
   const osUpdate = running || job ? h('a.btn.small', { href: '#/update', class: running ? 'primary' : '' }, running ? 'View progress' : 'Last update')
     : null;
   const osStart = !running && osCandidates.length ? h('button.btn.small', { class: osManual ? 'primary' : '', onclick: () => updateDialog(osCandidates) },
-    osManual ? `Update… (${osCandidates.length})` : 'Update now…') : null;
+    osManual ? `Update (${osCandidates.length})` : 'Update now') : null;
 
   const osMove = !running && osEol.length ? h('button.btn.small.primary', { disabled: progress.busy.os, onclick: async () => {
-    if (!await confirmAction(`Move ${osEol.length} node${osEol.length > 1 ? 's' : ''} to the current release`,
+    if (!await confirmAction(`Move ${osEol.length} machine${osEol.length > 1 ? 's' : ''} to the current release`,
       `${osEol.map((n) => n.name).join(', ')} run${osEol.length > 1 ? '' : 's'} an end-of-life OS version. ${osEol.length > 1 ? 'Each downloads its' : 'It downloads its'} channel's current image now; `
-      + `nothing reboots yet. Then Update… reboots ${osEol.length > 1 ? 'them one at a time (the main node last)' : 'it'}. Data, containers and settings stay.`,
+      + `nothing reboots yet. Then Update reboots ${osEol.length > 1 ? 'them one at a time (the main machine last)' : 'it'}. Data, containers and settings stay.`,
       'Download now', false)) return;
     progress.busy.os = true; progress.os.clear();
     await Promise.all(osEol.map(async (n) => {
-      set('os', n.id, 'idle', 'Downloading the current release…');
+      set('os', n.id, 'idle', 'Downloading the current release');
       try {
         await api.post(`/api/n/${n.id}/os/channel`, { channel: n.summary.channel });
         await pollUntil(async () => !(await api.get(`/api/n/${n.id}/os/channel`)).switching, 3000, 30 * 60000);
@@ -353,20 +353,20 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
     }));
     progress.busy.os = false;
     refreshNodes();
-  } }, `Move to current release… (${osEol.length})`) : null;
+  } }, `Move to current release (${osEol.length})`) : null;
 
   const done = (job?.nodes || []).filter((n) => ['done', 'uptodate', 'failed'].includes(n.step)).length;
-  const osSummary = running ? h('span.status.warn', `Updating: ${done} of ${job.nodes.length} node${job.nodes.length > 1 ? 's' : ''} finished`)
-    : !osImage.length ? h('span.status.idle', 'No image-based nodes online')
-    : osUpdating.length ? h('span.status.warn', `Updating ${osUpdating.map((n) => n.name).join(', ')}…`)
+  const osSummary = running ? h('span.status.warn', `Updating: ${done} of ${job.nodes.length} machine${job.nodes.length > 1 ? 's' : ''} finished`)
+    : !osImage.length ? h('span.status.idle', 'No image-based machines online')
+    : osUpdating.length ? h('span.status.warn', `Updating ${osUpdating.map((n) => n.name).join(', ')}`)
     : osSwitching.length ? h('span.status.warn', `Downloading ${switchProgress(osSwitching[0].summary.channelSwitch).name} on `
       + `${osSwitching.map((n) => `${n.name} (${Math.round(switchProgress(n.summary.channelSwitch).pct)}%)`).join(', ')}`)
-    : osEol.length ? h('span.status.crit', `${osEol.length} of ${osImage.length} node${osImage.length > 1 ? 's' : ''} ${osEol.length > 1 ? 'run' : 'runs'} an end-of-life OS version and get${osEol.length > 1 ? '' : 's'} no more updates`)
-    : osManual ? h('span.status.warn', `${osManual} of ${osImage.length} node${osImage.length > 1 ? 's' : ''} ${osManual > 1 ? 'have' : 'has'} an update`,
-      osAuto.length ? h('span.muted', ` · ${osAuto.length} node${osAuto.length > 1 ? 's' : ''} update${osAuto.length > 1 ? '' : 's'} on schedule`) : null)
+    : osEol.length ? h('span.status.crit', `${osEol.length} of ${osImage.length} machine${osImage.length > 1 ? 's' : ''} ${osEol.length > 1 ? 'run' : 'runs'} an end-of-life OS version and get${osEol.length > 1 ? '' : 's'} no more updates`)
+    : osManual ? h('span.status.warn', `${osManual} of ${osImage.length} machine${osImage.length > 1 ? 's' : ''} ${osManual > 1 ? 'have' : 'has'} an update`,
+      osAuto.length ? h('span.muted', ` · ${osAuto.length} machine${osAuto.length > 1 ? 's' : ''} update${osAuto.length > 1 ? '' : 's'} on schedule`) : null)
     : osAuto.length ? h('span.status.good', `${osAuto.length === osImage.length ? 'All' : `${osAuto.length} of ${osImage.length}`} node${osAuto.length > 1 ? 's' : ''} `
       + `update${osAuto.length > 1 ? '' : 's'} on schedule · next ${nextRun(Number.isFinite(firstAuto) ? firstAuto : 0)}`)
-    : h('span.status.good', 'All nodes up to date');
+    : h('span.status.good', 'All machines up to date');
 
   // Containers
   const ctNodes = online.filter((n) => n.summary.containerUpdates > 0);
@@ -375,7 +375,7 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
   const ctCheck = h('button.btn.small', { disabled: progress.busy.ct, onclick: async () => {
     progress.busy.ct = true; progress.ct.clear();
     await Promise.all(online.map(async (n) => {
-      set('ct', n.id, 'idle', 'Checking registries…');
+      set('ct', n.id, 'idle', 'Checking registries');
       try {
         await api.post(`/api/n/${n.id}/docker/updates/check`);
         let st;
@@ -387,7 +387,7 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
     }));
     progress.busy.ct = false;
     refreshNodes();
-  } }, icon('refresh', 14), 'Check all nodes');
+  } }, icon('refresh', 14), 'Check all machines');
 
   const ctUpdate = ctNodes.length ? h('button.btn.small.primary', { disabled: progress.busy.ct, onclick: async () => {
     if (await confirmContainerUpdates(ctNodes)) runContainerUpdates(ctNodes, refreshNodes);
@@ -404,7 +404,7 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
       groups.set(label, g);
     }
     return h('li',
-      h('a.ct-updates-node', { href: `#/docker?node=${encodeURIComponent(n.id)}` }, n.name, icon('chevron-right', 14)),
+      h('a.ct-updates-node', { href: `#/apps?node=${encodeURIComponent(n.id)}` }, n.name, icon('chevron-right', 14)),
       groups.size ? h('ul', [...groups].sort(([a], [b]) => (a === 'Standalone') - (b === 'Standalone') || a.localeCompare(b))
         .map(([label, g]) => h('li',
           h('div', h('strong', label), g.names.length ? h('span.muted', ` · ${g.names.join(', ')}`) : null),
@@ -417,16 +417,16 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
     : h('span.status.good', 'All containers up to date');
 
   const osChannel = osImage.length ? h('button.btn.small', { disabled: running, onclick: () => channelDialog(osImage.filter((n) => !n.summary.channelSwitch), refreshNodes) },
-    osSwitching.length ? `Switching (${osSwitching.length})…` : 'Switch channel…') : null;
+    osSwitching.length ? `Switching (${osSwitching.length})` : 'Switch channel') : null;
   const channels = [...new Set(osImage.map((n) => n.summary.channel).filter(Boolean))];
 
   // The main action stays a button; the rest go in the card's ⋯ menu. The buttons above keep
   // their handlers, so a menu item just clicks one (a disabled one doesn't fire).
   const via = (btn, label) => btn ? { label, disabled: btn.disabled, onclick: () => btn.click() } : null;
   const osMenu = menu([
-    via(osCheck, 'Check all nodes'),
+    via(osCheck, 'Check all machines'),
     !running && job ? { label: 'Last update', onclick: () => { location.hash = '#/update'; } } : null,
-    via(osChannel, osSwitching.length ? `Switching (${osSwitching.length})…` : 'Switch channel…'),
+    via(osChannel, osSwitching.length ? `Switching (${osSwitching.length})` : 'Switch channel'),
   ], 'More OS update actions');
   return h('div.grid.two.update-cards',
     h('div.card.update-card',
@@ -443,20 +443,20 @@ export function updatesPanel(nodes, job, refreshNodes, redraw) {
       progressList(progress.ct, byId)));
 }
 
-// The Nodes page: every node with its ⋯ menu, and Add node.
+// The Machines page: every machine with its ⋯ menu, and Add machine.
 export function renderNodes(el, { nodes, refreshNodes, menuButton }) {
   const sub = h('div.sub');
   const body = h('div');
   const draw = () => {
     const list = nodes();
     const offline = list.filter((n) => !n.online).length;
-    sub.textContent = `${list.length} node${list.length === 1 ? '' : 's'}` + (offline ? ` · ${offline} offline` : '');
+    sub.textContent = `${list.length} machine${list.length === 1 ? '' : 's'}` + (offline ? ` · ${offline} offline` : '');
     clear(body, h('div.card.flush', nodeTable(list, { refreshNodes, manage: true })));
   };
   clear(el,
     h('div.page-head',
-      h('div.row', menuButton(), h('div', h('h1', 'Nodes'), sub)),
-      h('button.btn.primary', { onclick: () => addNodeDialog(refreshNodes) }, icon('plus', 15), 'Add node')),
+      h('div.row', menuButton(), h('div', h('h1', 'Machines'), sub)),
+      h('button.btn.primary', { onclick: () => addNodeDialog(refreshNodes) }, icon('plus', 15), 'Add machine')),
     body);
   draw();
   const onNodes = () => { if (!menuOpen()) draw(); };
