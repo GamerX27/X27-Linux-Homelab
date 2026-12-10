@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,23 +186,19 @@ func TestXSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(r.Compose, "git.xlabsx27.com/x27/x-search") || !strings.Contains(r.Compose, "SEARXNG_URL: http://searxng:8080") {
+	if !strings.Contains(r.Compose, "git.xlabsx27.com/x27/x-search") || !strings.Contains(r.Compose, "./searxng:/etc/searxng") {
 		t.Errorf("compose:\n%s", r.Compose)
 	}
 	if !strings.Contains(r.Compose, "SITE_NAME: Home Search") {
 		t.Errorf("site name not rendered:\n%s", r.Compose)
 	}
-	// Only X-Search is published; SearXNG stays inside the stack.
-	if strings.Count(r.Compose, "ports:") != 1 {
-		t.Errorf("searxng should not publish a port:\n%s", r.Compose)
+	// All-in-one image: SearXNG is built in, no separate searxng service.
+	if strings.Contains(r.Compose, "searxng/searxng") || strings.Contains(r.Compose, "SEARXNG_URL") || strings.Count(r.Compose, "ports:") != 1 {
+		t.Errorf("searxng should be the built-in one:\n%s", r.Compose)
 	}
-	s := r.Files["searxng/settings.yml"]
-	if s == "" || !strings.Contains(s, "- json") || strings.Contains(s, "[[") {
-		t.Errorf("settings.yml:\n%s", s)
-	}
-	key := strings.SplitN(strings.SplitN(s, `secret_key: "`, 2)[1], `"`, 2)[0]
-	if !secretRe.MatchString(key) {
-		t.Errorf("secret key %q not generated", key)
+	// The image writes settings.yml itself; the dashboard only makes the folder.
+	if len(r.Files) != 0 || !slices.Contains(r.Dirs, "searxng") {
+		t.Errorf("files %v, dirs %v", r.Files, r.Dirs)
 	}
 }
 
