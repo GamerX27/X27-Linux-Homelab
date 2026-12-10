@@ -68,6 +68,9 @@ services:
       - -c
       - |
         chown 33:33 /var/www/html /var/www/html/data 2>/dev/null || true
+        # HSTS, as the admin overview asks. Browsers only obey it over HTTPS (behind a
+        # proxy), so opening it on plain http://<address>:<port> keeps working.
+        echo 'Header always set Strict-Transport-Security "max-age=15552000"' > /etc/apache2/conf-enabled/x27-hsts.conf
         mkdir -p /docker-entrypoint-hooks.d/before-starting
         cat > /docker-entrypoint-hooks.d/before-starting/x27-settings.sh <<'HOOK'
         #!/bin/sh
@@ -141,7 +144,9 @@ services:
       start_period: 5m
 
   # Background jobs every 5 minutes, sharing the app's volumes. Starts once Nextcloud is
-  # installed, so the first runs don't log "Not installed".
+  # installed, so the first runs don't log "Not installed". It needs the app's database and
+  # Redis settings: Nextcloud reads Redis from the environment, and without it the jobs would
+  # write past the cache the web side reads (the admin overview then says cron never ran).
   cron:
     image: docker.io/library/nextcloud:stable
     container_name: [[.Name]]_cron
@@ -150,6 +155,13 @@ services:
       app:
         condition: service_healthy
     entrypoint: /cron.sh
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      TZ: [[.TZ]]
     volumes:
       - ./html:/var/www/html
       - "[[.Opt.data]]:/var/www/html/data"
