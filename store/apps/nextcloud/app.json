@@ -41,8 +41,7 @@
   "webPort": "port",
   "dirs": [
     "db",
-    "redisdata",
     "html"
   ],
-  "notes": "Open Nextcloud on port [[.Opt.port]] and log in as admin with the password [[.Secret.adminpass]] (also kept in the app's .env). Change it after the first login.\nThe first start takes a minute while it sets up the database.[[if ne .Opt.domain \"localhost\"]] It answers on [[.Opt.domain]].[[end]]\nOpening it from another address? Add it to the trusted domains: docker exec -u www-data [[.Name]] php occ config:system:set trusted_domains 1 --value=<address>. Behind a reverse proxy, also tell it the protocol is https: docker exec -u www-data [[.Name]] php occ config:system:set overwriteprotocol --value=https.\nBackground jobs (and a few other things) are handled by the cron container in the stack. Your files live in the data folder you picked, under the admin user's folder."
+  "notes": "Open Nextcloud on port [[.Opt.port]] and log in as admin with the password [[.Secret.adminpass]] (also kept in the app's .env). Change it after the first login.\nThe first start takes a minute while it sets up the database.[[if ne .Opt.domain \"localhost\"]] It answers on [[.Opt.domain]].[[end]]\nOpening it from another address? Add it to the trusted domains: docker exec -u www-data [[.Name]] php occ config:system:set trusted_domains 1 --value=<address>. Behind a reverse proxy, also tell it the protocol is https: docker exec -u www-data [[.Name]] php occ config:system:set overwriteprotocol --value=https.\nBackground jobs run every 5 minutes in the stack's cron container. After every start a short setup step applies the settings Nextcloud's admin overview asks for (cron, addresses without index.php, database indices, a night-time maintenance window, smaller previews); it shows as stopped once it's done. Your files live in the data folder you picked, under the admin user's folder."
 }

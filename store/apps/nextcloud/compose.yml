@@ -1,4 +1,5 @@
 services:
+  # Stays on PostgreSQL 17: a new major version can't read an existing database.
   db:
     image: docker.io/library/postgres:17
     container_name: [[.Name]]_db
@@ -9,13 +10,27 @@ services:
       POSTGRES_DB: nextcloud
       POSTGRES_USER: nextcloud
       POSTGRES_PASSWORD: ${DB_PASSWORD}
+      # Only used when the database is first made: catches silent disk corruption.
+      POSTGRES_INITDB_ARGS: --data-checksums
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nextcloud -d nextcloud"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
+  # Cache, file locks and sessions only, so nothing is written to disk. Valkey is the open
+  # fork of Redis; Nextcloud talks to it the same way.
   redis:
-    image: docker.io/library/redis:7
+    image: docker.io/valkey/valkey:9-alpine
     container_name: [[.Name]]_redis
     restart: unless-stopped
-    volumes:
-      - ./redisdata:/data
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   # Nextcloud runs as www-data (uid 33); the folders are made owned by you.
   init:
@@ -35,9 +50,9 @@ services:
       init:
         condition: service_completed_successfully
       db:
-        condition: service_started
+        condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "[[.Opt.port]]:80"
     volumes:
@@ -54,15 +69,59 @@ services:
       NEXTCLOUD_TRUSTED_DOMAINS: [[.Opt.domain]]
       PHP_UPLOAD_LIMIT: 10G
       TZ: [[.TZ]]
+    # Healthy once Nextcloud is installed and answering; the first start installs it.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/status.php | grep -q '\"installed\":true'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 5m
 
-  # Background jobs, sharing the app's volumes.
+  # Settings Nextcloud's admin overview asks for, applied after every start (each is safe to
+  # repeat): background jobs by cron, addresses without index.php, missing database indices,
+  # maintenance at night (01:00-05:00 UTC), and smaller, cheaper previews for a small machine.
+  # After a Nextcloud update it also runs the slow repairs once.
+  setup:
+    image: docker.io/library/nextcloud:stable
+    container_name: [[.Name]]_setup
+    restart: "no"
+    user: "33:33"
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - ./html:/var/www/html
+      - "[[.Opt.data]]:/var/www/html/data"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        cd /var/www/html
+        php occ background:cron
+        php occ config:system:set maintenance_window_start --type=integer --value=1
+        php occ config:system:set htaccess.RewriteBase --value=/
+        php occ maintenance:update:htaccess
+        php occ db:add-missing-indices
+        php occ config:system:set preview_max_x --type=integer --value=2048
+        php occ config:system:set preview_max_y --type=integer --value=2048
+        php occ config:app:set preview jpeg_quality --value=60
+        # The slow repairs (mimetype migrations and the like) only once per Nextcloud version.
+        v=$$(php occ status --output=json | sed -n 's/.*"versionstring":"\([^"]*\)".*/\1/p')
+        if [ -n "$$v" ] && [ "$$(cat config/.x27-repaired 2>/dev/null)" != "$$v" ]; then
+          php occ maintenance:repair --include-expensive
+          echo "$$v" > config/.x27-repaired
+        fi
+
+  # Background jobs every 5 minutes, sharing the app's volumes. Starts once Nextcloud is
+  # installed, so the first runs don't log "Not installed".
   cron:
     image: docker.io/library/nextcloud:stable
     container_name: [[.Name]]_cron
     restart: unless-stopped
     depends_on:
-      init:
-        condition: service_completed_successfully
+      app:
+        condition: service_healthy
     entrypoint: /cron.sh
     volumes:
       - ./html:/var/www/html
