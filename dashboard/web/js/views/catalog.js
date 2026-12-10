@@ -63,16 +63,21 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
     drawCats(); drawHW(); drawGrid(); drawSource(data.source);
   }
 
-  // Where this machine's store comes from: it updates by itself, apart from the OS.
+  // This machine's store, in the words the Updates page uses: a state, when it was last
+  // checked, Check now. Where it came from (branch, version) is in the state's tooltip.
   function drawSource(st, checking = false) {
     if (!st) { clear(source); return; }
-    const where = node()?.name || 'this machine';
     const when = (t) => (Date.now() / 1000 - t < 60 ? 'just now' : ago(t));
-    const from = st.from === 'download'
-      ? `App store downloaded ${when(st.updated)}${st.commit ? ` (version ${st.commit.slice(0, 7)})` : ''}`
-      : 'Using the App store that came with the OS';
-    const checked = st.checked ? `, checked ${when(st.checked)}` : '';
-    const btn = h('button.btn.small', { type: 'button', disabled: checking || st.checking, onclick: async () => {
+    const busyNow = checking || st.checking;
+    const detail = st.from === 'download'
+      ? `Downloaded ${when(st.updated)}${st.branch ? ` from the ${st.branch} branch` : ''}${st.commit ? `, version ${st.commit.slice(0, 7)}` : ''}. The store updates apart from the OS.`
+      : 'The App store that came with the OS. A newer one is downloaded when this machine can reach the store.';
+    let state;
+    if (busyNow) state = h('span.status.idle', 'Checking');
+    else if (st.error) state = h('span.status.crit', { title: st.error }, 'Check failed');
+    else if (st.from === 'download') state = h('span.status.good', { title: detail }, 'Store up to date');
+    else state = h('span.status.idle', { title: detail }, 'Built-in store');
+    const btn = h('button.btn', { type: 'button', disabled: busyNow, onclick: async () => {
       drawSource(st, true);
       const want = nodeId;
       try {
@@ -84,10 +89,10 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
         if (stopped || want !== nodeId) return;
         drawSource({ ...st, error: e.message });
       }
-    } }, icon('refresh', 13), checking || st.checking ? 'Checking' : 'Check for updates');
+    } }, icon('refresh', 15), 'Check now');
     clear(source,
-      h('span.faint', `${from}${checked}. Apps update on ${where} by themselves, without an OS update.`),
-      st.error ? h('span.status.warn', { title: st.error }, 'Last check failed: ', st.error) : null,
+      h('div.store-state', state,
+        st.checked && !busyNow ? h('span.faint', `checked ${when(st.checked)}`) : null),
       btn);
   }
 
@@ -167,12 +172,11 @@ export function renderCatalog(el, { nodes, menuButton, query }) {
       h('div.row', menuButton(), h('div',
         h('h1', 'App store'),
         h('div.sub', 'Ready-made apps, set up for your hardware. Pick one to install it.'))),
-      h('label.field.inline-field', 'Install on', nodeSel)),
+      h('div.page-actions.catalog-head-actions', source, h('label.field.inline-field', 'Install on', nodeSel))),
     h('div.stack',
       hw,
       h('div.row.apps-tools', filter, cats),
-      grid,
-      source));
+      grid));
   drawNodes();
   load();
 

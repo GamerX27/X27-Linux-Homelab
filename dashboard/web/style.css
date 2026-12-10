@@ -955,8 +955,14 @@ td.actions { text-align: right; width: 40px; }
 .inline-field { min-width: 160px; }
 .catalog-hw { display: flex; flex-direction: column; gap: 4px; }
 .catalog-hw > span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.catalog-source { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 12.5px; padding-top: 4px; }
-.catalog-source .status { white-space: normal; }
+.catalog-head-actions { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.catalog-source { display: flex; align-items: center; gap: 12px; }
+.store-state { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12.5px; }
+.store-state .status { cursor: default; }
+@media (max-width: 860px) {
+  .catalog-head-actions { width: 100%; justify-content: space-between; }
+  .store-state { align-items: flex-start; }
+}
 .catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .catalog-card {
   display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border);
