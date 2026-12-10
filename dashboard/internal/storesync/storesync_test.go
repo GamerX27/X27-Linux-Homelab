@@ -182,3 +182,81 @@ func TestMergeEnv(t *testing.T) {
 		t.Fatal("nothing new should change nothing")
 	}
 }
+
+func TestChangedEnv(t *testing.T) {
+	have := "# mine\nA=1\nB=edited\nC=3\n"
+	got := changedEnv(have, "A=1\nB=2\nC=3\n", "A=9\nB=2\nC=3\nD=4\n")
+	if got != "# mine\nA=9\nB=edited\nC=3\nD=4\n" {
+		t.Fatalf("got %q", got)
+	}
+	if changedEnv(have, "A=1\n", "A=1\n") != have {
+		t.Fatal("no change should keep the file as it is")
+	}
+	if changedEnv("", "", "A=1\n") != "A=1\n" {
+		t.Fatal("an empty file gets the new keys")
+	}
+}
+
+func TestSettingsAndReconfigure(t *testing.T) {
+	o := owner(t)
+	dir := install(t, o, "cloud")
+	s, err := SettingsOf(o, "cloud", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.App != "nextcloud" || s.Edited || s.Values["port"] != "8099" || s.Values["domain"] != "cloud.lan" {
+		t.Fatalf("got %+v", s)
+	}
+	for _, opt := range s.Options {
+		if opt.Kind == "secret" {
+			t.Fatalf("secret %s offered as a setting", opt.ID)
+		}
+	}
+	envBefore := read(dir, ".env")
+	r, err := Reconfigure(o, "cloud", env, map[string]string{"domain": "cloud.lan 192.168.1.5", "port": "8100", "adminpass": "ignored99x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Before.Ports[0].Port != 8099 || r.After.Ports[0].Port != 8100 {
+		t.Fatalf("ports %v -> %v", r.Before.Ports, r.After.Ports)
+	}
+	c := read(dir, "compose.yml")
+	if !strings.Contains(c, `"8100:80"`) || !strings.Contains(c, `NEXTCLOUD_TRUSTED_DOMAINS: "cloud.lan 192.168.1.5"`) {
+		t.Fatalf("compose not rewritten:\n%s", c)
+	}
+	if read(dir, ".env") != envBefore {
+		t.Fatal(".env changed though no secret did")
+	}
+	if !strings.Contains(read(dir, ".env"), "s3cretAdmin99") {
+		t.Fatal("admin password lost")
+	}
+	st, _ := Of(o, "cloud", env)
+	if st.State != Current {
+		t.Fatalf("after reconfigure the app should be current, got %s", st.State)
+	}
+	if s, _ := SettingsOf(o, "cloud", env); s.Values["port"] != "8100" || s.Values["public"] != "" {
+		t.Fatalf("settings after: %+v", s.Values)
+	}
+	if _, err := Reconfigure(o, "cloud", env, map[string]string{"port": "0"}); err == nil {
+		t.Fatal("a bad port should be refused")
+	}
+}
+
+// Nextcloud sets itself up inside its own container, so nothing in the stack shows as stopped.
+func TestNextcloudHasNoOneShotContainers(t *testing.T) {
+	a, _ := catalog.Get("nextcloud")
+	res, err := a.Render(catalog.Install{Name: "nc", Options: map[string]string{"public": "https://cloud.example.com"}}, 1000, 1000, "UTC", env.HW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"nc_init", "nc_setup", "service_completed_successfully", "docker exec"} {
+		if strings.Contains(res.Compose, bad) || strings.Contains(res.Notes, bad) {
+			t.Fatalf("still has %q", bad)
+		}
+	}
+	for _, want := range []string{"before-starting/x27-settings.sh", `X27_PUBLIC_URL: "https://cloud.example.com"`, "exec /entrypoint.sh apache2-foreground"} {
+		if !strings.Contains(res.Compose, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+}

@@ -2,13 +2,16 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/user"
+	"strings"
 	"time"
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/activity"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/catalog"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/docker"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storefetch"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storesync"
@@ -122,6 +125,85 @@ func (l *Local) storeRoutes(mux *http.ServeMux) {
 			out["before"] = storesync.Before(o, name)
 		}
 		writeJSON(w, http.StatusOK, out)
+	})
+	// An installed store app's answers (ports, folders, addresses), to change them later.
+	mux.HandleFunc("GET /docker/stacks/{name}/store/settings", func(w http.ResponseWriter, r *http.Request) {
+		o, err := l.owner(r)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		st, err := storesync.SettingsOf(o, r.PathValue("name"), l.storeEnv())
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+	mux.HandleFunc("POST /docker/stacks/{name}/store/settings", func(w http.ResponseWriter, r *http.Request) {
+		o, err := l.owner(r)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		name := r.PathValue("name")
+		var body struct {
+			Options map[string]string `json:"options"`
+		}
+		if err := readJSON(r, &body); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		if j, _ := l.stackJobs.Job(name); j != nil && j.Running() {
+			writeErr(w, http.StatusConflict, docker.ErrStackBusy)
+			return
+		}
+		what := "change the settings of " + name
+		plan, err := storesync.Plan(o, name, l.storeEnv(), body.Options)
+		if err != nil {
+			act(r, what, err)
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		// Ports the app doesn't publish yet must be free.
+		had := map[string]bool{}
+		for _, p := range plan.Before.Ports {
+			had[fmt.Sprintf("%d/%s", p.Port, p.Proto)] = true
+		}
+		var fresh []catalog.Port
+		for _, p := range plan.After.Ports {
+			if !had[fmt.Sprintf("%d/%s", p.Port, p.Proto)] {
+				fresh = append(fresh, p)
+			}
+		}
+		published := map[string]bool{}
+		if cs, err := l.docker.Containers(); err == nil {
+			for _, c := range cs {
+				for _, p := range c.Ports {
+					if p.PublicPort > 0 {
+						published[fmt.Sprintf("%d/%s", p.PublicPort, p.Type)] = true
+					}
+				}
+			}
+		}
+		if busy := catalog.Busy(fresh, published); len(busy) > 0 {
+			err := fmt.Errorf("port %s is already in use on this machine: pick another one", strings.Join(busy, ", "))
+			act(r, what, err)
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		_, err = storesync.Reconfigure(o, name, l.storeEnv(), body.Options)
+		act(r, what, err)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		restarted, err := l.recreateIfRunning(o, name)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"startError": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"restarted": restarted})
 	})
 	mux.HandleFunc("POST /docker/stacks/{name}/store/{op}", func(w http.ResponseWriter, r *http.Request) {
 		o, err := l.owner(r)

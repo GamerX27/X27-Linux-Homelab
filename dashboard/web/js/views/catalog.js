@@ -233,7 +233,12 @@ async function openInstall(a, n, nodeApi, data) {
       input = h('input', { type: 'password', placeholder: o.required ? 'Paste it here' : 'Generated if left empty',
         autocomplete: 'new-password', required: !!o.required });
     } else {
-      input = h('input', { type: 'text', value: o.default || '', spellcheck: false, autocapitalize: 'off', required: !!o.required });
+      // An address list that starts as just localhost also gets the address this machine is
+      // reached at, so the app opens from the link on its page right away.
+      const host = portHost(n);
+      const v = o.default === 'localhost' && host && host !== 'localhost' && /^[A-Za-z0-9.:-]+$/.test(host)
+        ? `localhost ${host}` : o.default || '';
+      input = h('input', { type: 'text', value: v, spellcheck: false, autocapitalize: 'off', required: !!o.required });
     }
     inputs[o.id] = input;
     input.addEventListener('input', () => staleCompose());

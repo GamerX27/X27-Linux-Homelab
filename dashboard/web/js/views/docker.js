@@ -6,7 +6,7 @@ import { backupNow } from './backup.js';
 import { logView, guessLevel } from '../lineview.js';
 import { moveStackDialog, showMove, runningMoves } from './move.js';
 import { featureCards } from './features.js';
-import { storeBadge, storeCard } from './storesync.js';
+import { storeBadge, storeCard, openAppSettings } from './storesync.js';
 
 const PROJECT = 'com.docker.compose.project';
 
@@ -364,13 +364,17 @@ function renderDocker(el, { api, node, getNode, refreshNodes, tools, stack: only
     const openBtn = web ? h(actions[0] ? 'a.btn' : 'a.btn.primary', { href: web, target: '_blank', rel: 'noopener noreferrer', title: web }, 'Open', icon('external', 14)) : null;
     const editBtn = s?.inRoot ? h('button.btn', { onclick: () => openStackEditor({ api, root: data.stacks?.root, name: s.name, onDone: onSaved }) },
       icon('file-code', 15), 'Edit compose') : null;
+    // Store apps: change the install answers (ports, folders, addresses) without editing files.
+    const storeSt = s ? data.stacks?.store?.[s.name] : null;
+    const settingsBtn = s?.inRoot && storeSt && storeSt.state !== 'gone'
+      ? h('button.btn', { onclick: () => openAppSettings({ api, name: s.name, onDone: () => load() }) }, icon('sliders', 15), 'Settings') : null;
     return [
       h('div.page-head',
         h('div.row', menuButton?.(), h('div',
           backLink(),
           h('h1.app-page-title', s?.app ? h('img.app-row-icon', { src: `appicons/${encodeURIComponent(s.app)}.svg`, alt: '', width: 26, height: 26, onerror: (e) => e.target.remove() }) : null, title),
           h('div.sub.row.app-page-sub', h('span', node.name), status, badges))),
-        h('div.page-actions', openBtn, actions[0] || null, pageBtns, editBtn, actions[1] || null)),
+        h('div.page-actions', openBtn, actions[0] || null, pageBtns, settingsBtn, editBtn, actions[1] || null)),
       working && sj.lastLine ? h('div.notice.mono', sj.lastLine) : null,
       result ? resultEl(result, g.containers) : null,
       s ? storeCard({ api, name: s.name, st: data.stacks?.store?.[s.name], onDone: () => load() }) : null,

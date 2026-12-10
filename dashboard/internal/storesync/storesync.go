@@ -396,3 +396,165 @@ func Sweep(owners []docker.Owner, env Env) []Applied {
 	}
 	return out
 }
+
+// Settings are an installed store app's answers that can be changed after installing: every
+// option except secrets (those stay in .env, generated or given once).
+type Settings struct {
+	App     string            `json:"app"`
+	Name    string            `json:"name"` // the app's name in the store
+	Options []catalog.Option  `json:"options"`
+	Values  map[string]string `json:"values"`
+	Edited  bool              `json:"edited"` // its compose.yml was changed by hand since the store wrote it
+}
+
+// current is the stack's answers now: the record's, with anything it lacks (secrets
+// included) worked out from its files.
+func current(o docker.Owner, name string, env Env) (string, docker.AppRecord, *catalog.App, map[string]string, error) {
+	dir, rec, ok := load(o, name)
+	if !ok {
+		return "", rec, nil, nil, errors.New(name + " isn't from the App store")
+	}
+	a, found := catalog.Get(rec.App)
+	if !found {
+		return "", rec, nil, nil, fmt.Errorf("%s isn't in the App store anymore", rec.App)
+	}
+	compose, _ := os.ReadFile(ComposeFile(dir))
+	opts := map[string]string{}
+	for k, v := range a.Recover(name, o.UID, o.GID, env.TZ, env.HW, rec.GPU, string(compose), readEnv(dir)) {
+		opts[k] = v
+	}
+	for k, v := range rec.Answers {
+		opts[k] = v
+	}
+	return dir, rec, a, opts, nil
+}
+
+// SettingsOf gives the changeable answers of a store app.
+func SettingsOf(o docker.Owner, name string, env Env) (Settings, error) {
+	dir, rec, a, opts, err := current(o, name, env)
+	if err != nil {
+		return Settings{}, err
+	}
+	s := Settings{App: a.ID, Name: a.Name, Values: map[string]string{}}
+	for _, opt := range a.Options {
+		if opt.Kind == "secret" {
+			continue
+		}
+		s.Options = append(s.Options, opt)
+		v, ok := opts[opt.ID]
+		if !ok {
+			v = opt.Default
+		}
+		s.Values[opt.ID] = v
+	}
+	s.Edited = rec.Rendered != "" && rec.Rendered != composeSum(dir)
+	return s, nil
+}
+
+// Reconfigured is what Reconfigure changed, for the caller (ports to check, a restart).
+type Reconfigured struct {
+	Before, After catalog.Result
+}
+
+// Plan renders the app with changed answers (only non-secret options can change) next to
+// how it renders now, without writing anything.
+func Plan(o docker.Owner, name string, env Env, changes map[string]string) (Reconfigured, error) {
+	_, rec, a, opts, err := current(o, name, env)
+	if err != nil {
+		return Reconfigured{}, err
+	}
+	next := map[string]string{}
+	for k, v := range opts {
+		next[k] = v
+	}
+	for _, opt := range a.Options {
+		if v, ok := changes[opt.ID]; ok && opt.Kind != "secret" {
+			next[opt.ID] = v
+		}
+	}
+	var r Reconfigured
+	if r.Before, err = a.Render(catalog.Install{Name: name, Options: opts, GPU: rec.GPU}, o.UID, o.GID, env.TZ, env.HW); err != nil {
+		return r, err
+	}
+	r.After, err = a.Render(catalog.Install{Name: name, Options: next, GPU: rec.GPU}, o.UID, o.GID, env.TZ, env.HW)
+	return r, err
+}
+
+// Reconfigure writes the app again with changed answers: compose.yml from the store's
+// template, and in .env only the keys whose rendered value changed (the rest keep what the
+// file has, new keys are added). The old files are backed up first. The caller recreates
+// the app if it's running.
+func Reconfigure(o docker.Owner, name string, env Env, changes map[string]string) (Reconfigured, error) {
+	r, err := Plan(o, name, env, changes)
+	if err != nil {
+		return r, err
+	}
+	dir, rec, a, _, err := current(o, name, env)
+	if err != nil {
+		return r, err
+	}
+	stamp := strconv.FormatInt(time.Now().Unix(), 10)
+	if err := backup(o, dir, stamp, rec); err != nil {
+		return r, fmt.Errorf("backing up the current files: %w", err)
+	}
+	envText := changedEnv(readEnv(dir), r.Before.Env, r.After.Env)
+	if _, err := docker.SaveStack(o, name, r.After.Compose, envText, false); err != nil {
+		return r, err
+	}
+	if err := docker.SeedStack(o, name, "", r.After.Dirs, r.After.Files); err != nil {
+		return r, err
+	}
+	rec.Answers, rec.Catalog, rec.Rendered, rec.Kept, rec.Legacy = r.After.Answers, a.Hash(), catalog.Sum(r.After.Compose), "", false
+	return r, docker.WriteAppRecord(o, dir, rec)
+}
+
+func envMap(s string) map[string]string {
+	m := map[string]string{}
+	for _, l := range strings.Split(s, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), "="); ok && !strings.HasPrefix(k, "#") {
+			m[strings.TrimSpace(k)] = v
+		}
+	}
+	return m
+}
+
+// changedEnv updates have (the stack's .env) for a change of answers: keys whose value is
+// different between the old render and the new one get the new value, keys new in the new
+// render are added, everything else stays as the file has it.
+func changedEnv(have, before, after string) string {
+	b, a := envMap(before), envMap(after)
+	set := map[string]string{}
+	for k, v := range a {
+		if old, ok := b[k]; !ok || old != v {
+			set[k] = v
+		}
+	}
+	lines := strings.Split(strings.TrimRight(have, "\n"), "\n")
+	if have == "" {
+		lines = nil
+	}
+	seen := map[string]bool{}
+	for i, l := range lines {
+		k, _, ok := strings.Cut(strings.TrimSpace(l), "=")
+		k = strings.TrimSpace(k)
+		if !ok || strings.HasPrefix(k, "#") {
+			continue
+		}
+		seen[k] = true
+		if v, change := set[k]; change {
+			lines[i] = k + "=" + v
+		}
+	}
+	for _, l := range strings.Split(after, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+		k = strings.TrimSpace(k)
+		if ok && !strings.HasPrefix(k, "#") && !seen[k] {
+			lines = append(lines, k+"="+v)
+			seen[k] = true
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
+}

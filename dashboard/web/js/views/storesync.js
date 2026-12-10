@@ -145,3 +145,55 @@ async function changesDialog({ api, name }) {
     .catch((e) => clear(holder, h('div.notice.crit', e.message)));
   return modal(`What the update changed: ${name}`, holder, [{ label: 'Close', value: true, class: 'primary' }]);
 }
+
+// Settings of an installed store app: the answers from the install dialog (ports, folders,
+// addresses), changed later without editing files. Saving writes the app again from the
+// store's template (the old files are backed up) and restarts it if it's running.
+export async function openAppSettings({ api, name, onDone }) {
+  const path = `/docker/stacks/${encodeURIComponent(name)}/store/settings`;
+  let s;
+  try { s = await api.get(path); } catch (e) { toast(e.message, true); return; }
+  const inputs = {};
+  const field = (o) => {
+    const v = s.values[o.id] ?? '';
+    const input = o.kind === 'port'
+      ? h('input', { type: 'number', min: 1, max: 65535, value: v, inputmode: 'numeric' })
+      : h('input', { type: 'text', value: v, spellcheck: false, autocapitalize: 'off', required: !!o.required });
+    inputs[o.id] = input;
+    const help = o.kind === 'folder'
+      ? `${o.help ? `${o.help} ` : ''}Changing it doesn't move what's in the old folder.`
+      : o.help;
+    return h('label.field', o.label, input, help ? h('span.faint.field-help', help) : null);
+  };
+  const basic = s.options.filter((o) => !o.advanced);
+  const adv = s.options.filter((o) => o.advanced);
+  const err = h('pre.output.error-output.hidden');
+  const changed = () => Object.fromEntries(Object.entries(inputs)
+    .filter(([k, el]) => el.value.trim() !== String(s.values[k] ?? '')).map(([k, el]) => [k, el.value.trim()]));
+  const body = h('div.stack',
+    s.options.length ? null : h('p.muted', `${s.name} has nothing to change here.`),
+    s.edited ? h('div.notice.warn', 'You changed this app\'s compose file by hand. Saving writes it again from the App store with these settings; your version is backed up in the app\'s folder.') : null,
+    basic.length ? h('div.form-grid.catalog-form', basic.map(field)) : null,
+    adv.length ? h('details.catalog-advanced', h('summary.muted', 'Advanced'), h('div.form-grid.catalog-form', adv.map(field))) : null,
+    h('p.faint', { style: { fontSize: '12.5px', margin: 0 } }, 'Passwords and keys stay as they are. A running app restarts with the new settings.'),
+    err);
+  const r = await modal(`Settings: ${name}`, body, [
+    { label: 'Cancel', value: null },
+    { label: 'Save', class: 'primary', onclick: async () => {
+      err.classList.add('hidden');
+      const c = changed();
+      if (!Object.keys(c).length) return { unchanged: true };
+      try {
+        return await api.post(path, { options: c });
+      } catch (e) {
+        err.textContent = e.message;
+        err.classList.remove('hidden');
+        return false;
+      }
+    } },
+  ], { dirty: () => Object.keys(changed()).length > 0 });
+  if (!r || r.unchanged) return;
+  if (r.startError) toast(`Saved. Restarting it failed: ${r.startError}`, true);
+  else toast(r.restarted ? 'Saved. Restarting it with the new settings.' : 'Saved. The new settings are used when it starts.');
+  onDone?.();
+}

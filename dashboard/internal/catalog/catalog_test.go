@@ -269,7 +269,7 @@ func TestNextcloud(t *testing.T) {
 	}
 	for _, want := range []string{
 		"docker.io/library/nextcloud:stable", "POSTGRES_HOST: db", "REDIS_HOST: redis",
-		"NEXTCLOUD_ADMIN_USER: admin", "NEXTCLOUD_TRUSTED_DOMAINS: localhost", "TZ: Europe/Oslo",
+		"NEXTCLOUD_ADMIN_USER: admin", `NEXTCLOUD_TRUSTED_DOMAINS: "localhost"`, "TZ: Europe/Oslo",
 		"chown 33:33", "entrypoint: /cron.sh",
 	} {
 		if !strings.Contains(r.Compose, want) {

@@ -32,23 +32,15 @@ services:
       timeout: 5s
       retries: 10
 
-  # Nextcloud runs as www-data (uid 33); the folders are made owned by you.
-  init:
-    image: docker.io/library/busybox:latest
-    container_name: [[.Name]]_init
-    restart: "no"
-    command: sh -c "chown 33:33 /var/www/html /data || true"
-    volumes:
-      - ./html:/var/www/html
-      - "[[.Opt.data]]:/data"
-
+  # Nextcloud itself. Before it starts, the folders are made owned by www-data (uid 33),
+  # and a start hook applies the settings from the dashboard (addresses, public address) and
+  # what Nextcloud's admin overview asks for (see x27-settings.sh below). It all happens
+  # inside this container, so the stack has no setup containers that show up as stopped.
   app:
     image: docker.io/library/nextcloud:stable
     container_name: [[.Name]]
     restart: unless-stopped
     depends_on:
-      init:
-        condition: service_completed_successfully
       db:
         condition: service_healthy
       redis:
@@ -66,9 +58,80 @@ services:
       REDIS_HOST: redis
       NEXTCLOUD_ADMIN_USER: admin
       NEXTCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      NEXTCLOUD_TRUSTED_DOMAINS: [[.Opt.domain]]
+      NEXTCLOUD_TRUSTED_DOMAINS: "[[.Opt.domain]]"
+      X27_PUBLIC_URL: "[[.Opt.public]]"
+      X27_PORT: "[[.Opt.port]]"
       PHP_UPLOAD_LIMIT: 10G
       TZ: [[.TZ]]
+    entrypoint:
+      - sh
+      - -c
+      - |
+        chown 33:33 /var/www/html /var/www/html/data 2>/dev/null || true
+        mkdir -p /docker-entrypoint-hooks.d/before-starting
+        cat > /docker-entrypoint-hooks.d/before-starting/x27-settings.sh <<'HOOK'
+        #!/bin/sh
+        # Runs as www-data after every install or update, before the web server starts.
+        # Nothing here may fail the start, so each step is allowed to fail on its own.
+        occ() { php /var/www/html/occ "$$@"; }
+        occ status --output=json 2>/dev/null | grep -q '"installed":true' || exit 0
+
+        # Addresses Nextcloud answers to: the ones set in the dashboard, plus the host of the
+        # public address. Replaces the list, so the dashboard is where they're changed.
+        url=$$(printf '%s' "$$X27_PUBLIC_URL" | sed 's:/*$$::')
+        host=$$(printf '%s' "$$url" | sed -n 's|^[a-z]*://\([^/]*\).*|\1|p')
+        i=0
+        for d in $$NEXTCLOUD_TRUSTED_DOMAINS $$host; do
+          occ config:system:set trusted_domains $$i --value="$$d" >/dev/null && i=$$((i+1))
+        done
+        if [ "$$i" -gt 0 ]; then
+          n=$$(occ config:system:get trusted_domains 2>/dev/null | wc -l)
+          while [ "$$n" -gt "$$i" ]; do
+            n=$$((n-1))
+            occ config:system:delete trusted_domains $$n >/dev/null
+          done
+        fi
+
+        # Public address (behind a reverse proxy): links, the protocol and the proxies to trust.
+        if [ -n "$$url" ]; then
+          occ config:system:set overwrite.cli.url --value="$$url"
+          occ config:system:set overwriteprotocol --value="$${url%%://*}"
+          occ config:system:set trusted_proxies 0 --value=10.0.0.0/8
+          occ config:system:set trusted_proxies 1 --value=172.16.0.0/12
+          occ config:system:set trusted_proxies 2 --value=192.168.0.0/16
+          occ config:system:set trusted_proxies 3 --value=fc00::/7
+        else
+          first=localhost
+          for d in $$NEXTCLOUD_TRUSTED_DOMAINS; do
+            [ "$$d" != localhost ] && { first=$$d; break; }
+          done
+          occ config:system:set overwrite.cli.url --value="http://$$first:$$X27_PORT"
+          occ config:system:delete overwriteprotocol >/dev/null 2>&1
+          occ config:system:delete trusted_proxies >/dev/null 2>&1
+        fi
+
+        # What the admin overview asks for: background jobs by cron, addresses without
+        # index.php, missing database indices, maintenance at night (01:00-05:00 UTC), and
+        # smaller, cheaper previews for a small machine. Each is safe to repeat.
+        occ background:cron
+        occ config:system:set maintenance_window_start --type=integer --value=1
+        occ config:system:set htaccess.RewriteBase --value=/
+        occ maintenance:update:htaccess
+        occ db:add-missing-indices
+        occ config:system:set preview_max_x --type=integer --value=2048
+        occ config:system:set preview_max_y --type=integer --value=2048
+        occ config:app:set preview jpeg_quality --value=60
+
+        # The slow repairs (mimetype migrations and the like) once per Nextcloud version.
+        v=$$(occ status --output=json | sed -n 's/.*"versionstring":"\([^"]*\)".*/\1/p')
+        mark=/var/www/html/config/.x27-repaired
+        if [ -n "$$v" ] && [ "$$(cat $$mark 2>/dev/null)" != "$$v" ]; then
+          occ maintenance:repair --include-expensive && echo "$$v" > $$mark
+        fi
+        exit 0
+        HOOK
+        chmod 755 /docker-entrypoint-hooks.d/before-starting/x27-settings.sh
+        exec /entrypoint.sh apache2-foreground
     # Healthy once Nextcloud is installed and answering; the first start installs it.
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost/status.php | grep -q '\"installed\":true'"]
@@ -76,42 +139,6 @@ services:
       timeout: 10s
       retries: 10
       start_period: 5m
-
-  # Settings Nextcloud's admin overview asks for, applied after every start (each is safe to
-  # repeat): background jobs by cron, addresses without index.php, missing database indices,
-  # maintenance at night (01:00-05:00 UTC), and smaller, cheaper previews for a small machine.
-  # After a Nextcloud update it also runs the slow repairs once.
-  setup:
-    image: docker.io/library/nextcloud:stable
-    container_name: [[.Name]]_setup
-    restart: "no"
-    user: "33:33"
-    depends_on:
-      app:
-        condition: service_healthy
-    volumes:
-      - ./html:/var/www/html
-      - "[[.Opt.data]]:/var/www/html/data"
-    entrypoint:
-      - sh
-      - -c
-      - |
-        set -e
-        cd /var/www/html
-        php occ background:cron
-        php occ config:system:set maintenance_window_start --type=integer --value=1
-        php occ config:system:set htaccess.RewriteBase --value=/
-        php occ maintenance:update:htaccess
-        php occ db:add-missing-indices
-        php occ config:system:set preview_max_x --type=integer --value=2048
-        php occ config:system:set preview_max_y --type=integer --value=2048
-        php occ config:app:set preview jpeg_quality --value=60
-        # The slow repairs (mimetype migrations and the like) only once per Nextcloud version.
-        v=$$(php occ status --output=json | sed -n 's/.*"versionstring":"\([^"]*\)".*/\1/p')
-        if [ -n "$$v" ] && [ "$$(cat config/.x27-repaired 2>/dev/null)" != "$$v" ]; then
-          php occ maintenance:repair --include-expensive
-          echo "$$v" > config/.x27-repaired
-        fi
 
   # Background jobs every 5 minutes, sharing the app's volumes. Starts once Nextcloud is
   # installed, so the first runs don't log "Not installed".

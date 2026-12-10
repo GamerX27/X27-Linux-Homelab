@@ -33,6 +33,17 @@ Option kinds: `port`, `folder`, `text` and `secret` (generated when left empty, 
 `"required": true`). `"required": true` on a text or secret means the install dialog won't go on
 without it. Secrets are only kept in the app's `.env`.
 
+Everything but secrets can be changed after installing, under Settings on the app's page: the
+dashboard renders the app again with the new answers (backing up the old files), changes only
+the `.env` lines whose rendered value changed, and restarts the app if it runs. So put settings
+an app reads at start in its compose file or `env`, not in starter files (those are written
+once). A text option whose default is `localhost` is an address list: the install dialog fills
+in `localhost <the machine's address>`.
+
+No one-shot setup containers: they show as stopped next to the app and look like a fault. Do
+setup work in the main container before it starts (a wrapping `entrypoint`, or the image's own
+start hooks, as Nextcloud does).
+
 ## Test a change
 
 ```bash
