@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/msteinert/pam/v2"
 )
@@ -26,7 +27,10 @@ func PAM(username, password string) error {
 	}
 	defer tx.End()
 	if err := tx.Authenticate(pam.DisallowNullAuthtok); err != nil {
-		return err
+		return fmt.Errorf("password check: %w", err)
 	}
-	return tx.AcctMgmt(pam.DisallowNullAuthtok)
+	if err := tx.AcctMgmt(pam.DisallowNullAuthtok); err != nil {
+		return fmt.Errorf("account check (expired or locked?): %w", err)
+	}
+	return nil
 }

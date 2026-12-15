@@ -172,6 +172,9 @@ func (m *Manager) Login(w http.ResponseWriter, r *http.Request, username, passwo
 		if errors.Is(err, ErrNotAdmin) {
 			return nil, err
 		}
+		// The browser only gets "wrong username or password"; the journal gets the PAM
+		// reason, so a locked, expired or faillock'ed account can be told apart.
+		log.Printf("login for %q from %s refused: %v", username, ip, err)
 		return nil, ErrDenied
 	}
 
