@@ -37,6 +37,17 @@ jobs:
           echo "$v" > build-number
           cp build-number dashboard/build-number
 
+      # Docker Hub occasionally answers with a Cloudflare challenge; retry the BuildKit image
+      # pull here so setup-buildx-action can reuse it instead of failing the whole build.
+      - name: Pre-pull BuildKit
+        run: |
+          set -eu
+          for i in 1 2 3 4 5; do
+            docker pull moby/buildkit:buildx-stable-1 && exit 0
+            sleep 10
+          done
+          exit 1
+
       - name: Build custom image
         uses: blue-build/github-action@v1.10
         with:
