@@ -1,0 +1,18 @@
+services:
+  unbound:
+    image: git.xlabsx27.com/x27/unbound:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      # DNS: recursive resolving, for AdGuard Home / Pi-hole as upstream
+      - "[[.Opt.dns]]:53/tcp"
+      - "[[.Opt.dns]]:53/udp"
+    volumes:
+      # unbound.conf is seeded here on first run (entrypoint.sh), then yours to edit
+      - ./config:/etc/unbound
+    healthcheck:
+      test: ["CMD", "drill", "-p", "53", "@127.0.0.1", "cloudflare.com"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3

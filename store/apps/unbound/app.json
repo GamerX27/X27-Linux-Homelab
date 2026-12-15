@@ -1,0 +1,16 @@
+{
+  "name": "Unbound",
+  "category": "Network",
+  "description": "Your own validating, recursive, caching DNS resolver, from X27's image: it asks the root servers itself, no public resolver in the middle, with DNSSEC checks.",
+  "website": "https://git.xlabsx27.com/X27/Docker-Images",
+  "options": [
+    {
+      "id": "dns",
+      "label": "DNS port",
+      "kind": "text",
+      "default": "5335",
+      "help": "A port number. 5335 by default, so it doesn't clash with AdGuard Home or Pi-hole on 53. Point their upstream DNS at this machine with this port."
+    }
+  ],
+  "notes": "There's no web UI: unbound answers DNS on port [[.Opt.dns]] (UDP and TCP) and nothing else. A default unbound.conf lands in the app's config/ folder on first start; edit it there and restart the app to apply changes.\nTo filter ads too, install AdGuard Home or Pi-hole and set its upstream DNS to this machine's address with port [[.Opt.dns]] (plain IP:port, no scheme)."
+}
