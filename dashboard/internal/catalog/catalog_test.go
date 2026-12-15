@@ -167,7 +167,8 @@ func TestArrStack(t *testing.T) {
 	if !ok {
 		t.Fatal("no arr-stack")
 	}
-	r, err := a.Render(Install{Name: "arr", Options: map[string]string{"data": "/var/mnt/media"}}, 1000, 1000, "UTC", testHW)
+	// Without a VPN: direct ports, no gluetun.
+	r, err := a.Render(Install{Name: "arr", Options: map[string]string{"data": "/var/mnt/media", "vpn": "none"}}, 1000, 1000, "UTC", testHW)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,11 +177,65 @@ func TestArrStack(t *testing.T) {
 			t.Errorf("no %s", svc)
 		}
 	}
+	if strings.Contains(r.Compose, "gluetun") || strings.Contains(r.Compose, "network_mode") {
+		t.Errorf("VPN off still has gluetun:\n%s", r.Compose)
+	}
 	if strings.Count(r.Compose, `"/var/mnt/media:/data"`) != 5 { // init, qbittorrent, sonarr, radarr, bazarr
 		t.Errorf("data folder not shared:\n%s", r.Compose)
 	}
-	if !strings.Contains(r.Notes, "port 8080") {
+	if !strings.Contains(r.Notes, "port 8080") || !strings.Contains(r.Notes, "http://sonarr:8989") {
 		t.Errorf("notes: %s", r.Notes)
+	}
+
+	// AirVPN WireGuard (the default): everything except Seerr goes through gluetun.
+	wg := map[string]string{
+		"data": "/var/mnt/media", "vpn": "airvpn", "vpn_type": "wireguard",
+		"wg_private":   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"wg_preshared": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+		"wg_addresses": "10.2.0.2/32", "vpn_countries": "Norway,Sweden",
+	}
+	r, err = a.Render(Install{Name: "arr", Options: wg}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"container_name: arr_gluetun", "VPN_SERVICE_PROVIDER=airvpn", "VPN_TYPE=wireguard",
+		"WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}", "WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY}",
+		"WIREGUARD_ADDRESSES=10.2.0.2/32", "SERVER_COUNTRIES=Norway,Sweden", "FIREWALL_VPN_INPUT_PORTS=6881",
+		`network_mode: "service:gluetun"`, `"8080:8080"`, `"8989:8989"`, `"7878:7878"`, `"9696:9696"`, `"6767:6767"`,
+		"WIREGUARD_PRIVATE_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+	} {
+		if !strings.Contains(r.Compose+r.Env, want) {
+			t.Errorf("VPN compose/env lacks %q:\n%s\n%s", want, r.Compose, r.Env)
+		}
+	}
+	if strings.Count(r.Compose, `network_mode: "service:gluetun"`) != 6 { // qbit, prowlarr, flaresolverr, sonarr, radarr, bazarr
+		t.Errorf("not all apps use the VPN:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Notes, "localhost:8989") || !strings.Contains(r.Notes, "gluetun:8989") {
+		t.Errorf("VPN notes: %s", r.Notes)
+	}
+	if !strings.Contains(r.Compose, `"5055:5055"`) {
+		t.Errorf("seerr port missing:\n%s", r.Compose)
+	}
+
+	// A VPN provider needs its credentials; "none" doesn't.
+	if _, err := a.Render(Install{Name: "arr", Options: map[string]string{"vpn": "airvpn"}}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Error("AirVPN rendered without keys")
+	}
+	if _, err := a.Render(Install{Name: "arr", Options: map[string]string{"vpn": "none"}}, 1000, 1000, "UTC", testHW); err != nil {
+		t.Errorf("VPN off needs keys: %v", err)
+	}
+
+	// OpenVPN providers use the username and password instead.
+	r, err = a.Render(Install{Name: "arr", Options: map[string]string{
+		"vpn": "nordvpn", "vpn_type": "openvpn", "ovpn_user": "user", "ovpn_pass": "secret123",
+	}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, "OPENVPN_USER=${OPENVPN_USER}") || strings.Contains(r.Compose, "WIREGUARD_PRIVATE_KEY") {
+		t.Errorf("openvpn:\n%s", r.Compose)
 	}
 }
 

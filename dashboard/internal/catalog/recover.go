@@ -24,7 +24,7 @@ func (a *App) Recover(name string, uid, gid int, tz string, hw hardware.Info, gp
 	for _, o := range a.Options {
 		ph := phPrefix + o.ID + phSuffix
 		d.Opt[o.ID] = ph
-		if o.Kind == "secret" {
+		if o.Kind == "secret" || o.Kind == "key" {
 			d.Secret[o.ID] = ph
 		}
 	}

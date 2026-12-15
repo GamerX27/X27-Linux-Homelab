@@ -229,9 +229,9 @@ async function openInstall(a, n, nodeApi, data) {
       input.addEventListener('input', () => staleCompose());
       return h('div.field.catalog-folder', h('label', { for: `opt-${a.id}-${o.id}` }, o.label),
         h('div.input-row', (input.id = `opt-${a.id}-${o.id}`, input), browse), o.help ? h('span.faint.field-help', o.help) : null);
-    } else if (o.kind === 'secret') {
-      input = h('input', { type: 'password', placeholder: o.required ? 'Paste it here' : 'Generated if left empty',
-        autocomplete: 'new-password', required: !!o.required });
+    } else if (o.kind === 'secret' || o.kind === 'key') {
+      input = h('input', { type: 'password', placeholder: o.kind === 'key' || o.required ? 'Paste it here' : 'Generated if left empty',
+        autocomplete: 'new-password', required: !!o.required && !o.requiredWhen });
     } else {
       // An address list that starts as just localhost also gets the address this machine is
       // reached at, so the app opens from the link on its page right away.
@@ -308,6 +308,28 @@ async function openInstall(a, n, nodeApi, data) {
       adv.length ? h('div.form-grid.catalog-form', adv.map(field)) : null,
       composeBox),
     err);
+
+  // Options that are only required when another option has a value (e.g. VPN keys).
+  const whenHolds = (expr) => expr.split(',').every((c) => {
+    c = c.trim();
+    if (!c) return true;
+    const ne = c.match(/^([^!=]+)!=(.*)$/);
+    if (ne) return (inputs[ne[1].trim()]?.value.trim() || '') !== ne[2].trim();
+    const eq = c.match(/^([^=]+)=(.*)$/);
+    if (eq) return (inputs[eq[1].trim()]?.value.trim() || '') === eq[2].trim();
+    return !!inputs[c]?.value.trim();
+  });
+  for (const o of opts) {
+    if (!o.requiredWhen) continue;
+    const inp = inputs[o.id];
+    if (!inp) continue;
+    const sync = () => { inp.required = whenHolds(o.requiredWhen); };
+    for (const c of o.requiredWhen.split(',')) {
+      const id = c.trim().split(/[!=]/)[0].trim();
+      if (inputs[id]) inputs[id].addEventListener('input', sync);
+    }
+    sync();
+  }
 
   return modal(`Install ${a.name} on ${n.name}`, body, [
     { label: 'Cancel', value: null },

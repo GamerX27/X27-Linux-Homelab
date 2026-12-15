@@ -158,7 +158,7 @@ export async function openAppSettings({ api, name, onDone }) {
     const v = s.values[o.id] ?? '';
     const input = o.kind === 'port'
       ? h('input', { type: 'number', min: 1, max: 65535, value: v, inputmode: 'numeric' })
-      : h('input', { type: 'text', value: v, spellcheck: false, autocapitalize: 'off', required: !!o.required });
+      : h('input', { type: 'text', value: v, spellcheck: false, autocapitalize: 'off', required: !!o.required && !o.requiredWhen });
     inputs[o.id] = input;
     const help = o.kind === 'folder'
       ? `${o.help ? `${o.help} ` : ''}Changing it doesn't move what's in the old folder.`

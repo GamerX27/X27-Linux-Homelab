@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -167,7 +168,7 @@ func TestCheckDownloadsSwapsAndFallsBack(t *testing.T) {
 	// A newer dashboard's store (higher format) is turned down too.
 	body = repoArchive(t, "dddddddddddddddddddddddddddddddddddddddd", func(rel, b string) string {
 		if rel == "store.json" {
-			return `{"format": 2}`
+			return fmt.Sprintf(`{"format": %d}`, catalog.Format+1)
 		}
 		return b
 	})

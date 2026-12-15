@@ -1,7 +1,7 @@
 {
   "name": "*arr stack",
   "category": "Downloads",
-  "description": "The whole media automation set in one go: qBittorrent, Prowlarr, Sonarr, Radarr, Bazarr and Seerr, wired together with one shared data folder so moves are instant (hardlinks).",
+  "description": "The whole media automation set in one go: qBittorrent, Prowlarr, Sonarr, Radarr, Bazarr and Seerr, wired together with one shared data folder so moves are instant (hardlinks). Optionally runs everything except Seerr through a VPN with Gluetun (AirVPN by default; any Gluetun provider works).",
   "website": "https://trash-guides.info/File-and-Folder-Structure/",
   "options": [
     {
@@ -12,12 +12,78 @@
       "help": "Downloads and your library share this folder (torrents/ and media/ inside), so finished downloads are hardlinked instead of copied. Point Jellyfin at its media/ folder."
     },
     {
+      "id": "vpn",
+      "label": "VPN provider",
+      "kind": "text",
+      "default": "airvpn",
+      "help": "A Gluetun provider name: airvpn, mullvad, protonvpn, nordvpn, surfshark, private internet access, ... or none for no VPN. See https://github.com/qdm12/gluetun-wiki/tree/main/setup/providers. Keys stay in the app's .env; to change them later, edit .env or reinstall."
+    },
+    {
+      "id": "vpn_type",
+      "label": "VPN type",
+      "kind": "text",
+      "default": "wireguard",
+      "help": "wireguard or openvpn (lowercase). AirVPN, Mullvad and ProtonVPN use wireguard; some providers use openvpn."
+    },
+    {
+      "id": "wg_private",
+      "label": "WireGuard private key",
+      "kind": "key",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=wireguard",
+      "help": "From your provider's WireGuard config. AirVPN: Config generator → WireGuard → Private key. Kept in the app's .env."
+    },
+    {
+      "id": "wg_preshared",
+      "label": "WireGuard preshared key",
+      "kind": "key",
+      "help": "AirVPN's WireGuard config includes one. Leave empty if your provider doesn't."
+    },
+    {
+      "id": "wg_addresses",
+      "label": "WireGuard addresses",
+      "kind": "text",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=wireguard",
+      "help": "The Addresses line from the WireGuard config, e.g. 10.2.0.2/32. AirVPN shows it as Interface Address."
+    },
+    {
+      "id": "ovpn_user",
+      "label": "OpenVPN username",
+      "kind": "key",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=openvpn",
+      "help": "Only for OpenVPN providers."
+    },
+    {
+      "id": "ovpn_pass",
+      "label": "OpenVPN password",
+      "kind": "key",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=openvpn",
+      "help": "Only for OpenVPN providers."
+    },
+    {
+      "id": "vpn_countries",
+      "label": "VPN countries",
+      "kind": "text",
+      "advanced": true,
+      "help": "Optional: comma-separated countries, e.g. Norway,Sweden. Gluetun picks a server there."
+    },
+    {
+      "id": "vpn_cities",
+      "label": "VPN cities",
+      "kind": "text",
+      "advanced": true,
+      "help": "Optional: comma-separated cities."
+    },
+    {
       "id": "seerr",
       "label": "Seerr port",
       "kind": "port",
       "default": "5055",
       "link": true,
-      "help": "Where you and your family request movies and shows."
+      "help": "Where you and your family request movies and shows. Seerr stays outside the VPN."
     },
     {
       "id": "sonarr",
@@ -65,7 +131,33 @@
       "kind": "port",
       "proto": "both",
       "default": "6881",
-      "advanced": true
+      "advanced": true,
+      "help": "qBittorrent's torrenting port. With a VPN, set this to the port your provider forwards (AirVPN: Client Area → Forwarded ports)."
+    },
+    {
+      "id": "flaresolverr",
+      "label": "FlareSolverr port",
+      "kind": "port",
+      "default": "8191",
+      "advanced": true,
+      "help": "FlareSolverr's API; Prowlarr uses http://flaresolverr:8191 inside the stack."
+    },
+    {
+      "id": "proxy",
+      "label": "HTTP proxy port",
+      "kind": "port",
+      "default": "8888",
+      "advanced": true,
+      "help": "Gluetun's HTTP proxy (only with a VPN)."
+    },
+    {
+      "id": "shadowsocks",
+      "label": "Shadowsocks port",
+      "kind": "port",
+      "proto": "both",
+      "default": "8388",
+      "advanced": true,
+      "help": "Gluetun's Shadowsocks proxy (only with a VPN)."
     }
   ],
   "webPort": "seerr",
@@ -75,7 +167,9 @@
     "sonarr",
     "radarr",
     "bazarr",
-    "seerr"
+    "seerr",
+    "gluetun",
+    "flaresolverr"
   ],
-  "notes": "Wire it up once (the apps reach each other by name inside the stack):\n1. qBittorrent: log in as admin with the temporary password from its logs, set your own, and set the default save path to /data/torrents.\n2. Sonarr and Radarr: turn on authentication, add qBittorrent as download client (host qbittorrent, port [[.Opt.qbit]], category tv or movies), and add the root folder /data/media/tv or /data/media/movies.\n3. Prowlarr: add your indexers (FlareSolverr is at http://flaresolverr:8191 for sites behind Cloudflare), then under Settings → Apps add Sonarr (http://sonarr:8989) and Radarr (http://radarr:7878) with their API keys.\n4. Bazarr: connect Sonarr and Radarr the same way to fetch subtitles.\n5. Seerr: sign in with Jellyfin (or Plex) and connect Sonarr and Radarr, so requests download automatically.\nPoint Jellyfin's libraries at the media/ folder inside the data folder."
+  "notes": "[[$vpn := and .Opt.vpn (ne .Opt.vpn \"none\")]][[if $vpn]]All apps except Seerr run through the VPN (Gluetun, provider [[.Opt.vpn]]). They share Gluetun's network namespace, so they reach each other at localhost (not by service name): qBittorrent at localhost:[[.Opt.qbit]], Sonarr at localhost:8989, Radarr at localhost:7878, Prowlarr at localhost:9696, Bazarr at localhost:6767, FlareSolverr at localhost:8191. Seerr stays outside the VPN and reaches Sonarr and Radarr at gluetun:8989 and gluetun:7878 (or this machine's address and the published ports). If the VPN drops, the apps lose network access; Seerr stays reachable directly. qBittorrent's torrenting port is [[.Opt.torrent]]; if your provider forwards a port, set it to that port (AirVPN: Client Area → Forwarded ports) and keep it in the Torrent port option.\n\n[[end]]Wire it up once:\n1. qBittorrent: log in as admin with the temporary password from its logs, set your own, and set the default save path to /data/torrents.\n2. Sonarr and Radarr: turn on authentication, add qBittorrent as download client (host [[if $vpn]]localhost[[else]]qbittorrent[[end]], port [[.Opt.qbit]], category tv or movies), and add the root folder /data/media/tv or /data/media/movies.\n3. Prowlarr: add your indexers (FlareSolverr is at http://[[if $vpn]]localhost[[else]]flaresolverr[[end]]:8191 for sites behind Cloudflare), then under Settings → Apps add Sonarr (http://[[if $vpn]]localhost[[else]]sonarr[[end]]:8989) and Radarr (http://[[if $vpn]]localhost[[else]]radarr[[end]]:7878) with their API keys.\n4. Bazarr: connect Sonarr and Radarr the same way to fetch subtitles.\n5. Seerr: sign in with Jellyfin (or Plex) and connect Sonarr and Radarr ([[if $vpn]]http://gluetun:8989 and http://gluetun:7878[[else]]http://sonarr:8989 and http://radarr:7878[[end]]), so requests download automatically.\nPoint Jellyfin's libraries at the media/ folder inside the data folder."
 }

@@ -437,7 +437,7 @@ func SettingsOf(o docker.Owner, name string, env Env) (Settings, error) {
 	}
 	s := Settings{App: a.ID, Name: a.Name, Values: map[string]string{}}
 	for _, opt := range a.Options {
-		if opt.Kind == "secret" {
+		if opt.Kind == "secret" || opt.Kind == "key" {
 			continue
 		}
 		s.Options = append(s.Options, opt)
@@ -468,7 +468,7 @@ func Plan(o docker.Owner, name string, env Env, changes map[string]string) (Reco
 		next[k] = v
 	}
 	for _, opt := range a.Options {
-		if v, ok := changes[opt.ID]; ok && opt.Kind != "secret" {
+		if v, ok := changes[opt.ID]; ok && opt.Kind != "secret" && opt.Kind != "key" {
 			next[opt.ID] = v
 		}
 	}

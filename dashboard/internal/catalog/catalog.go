@@ -41,13 +41,16 @@ import (
 type Option struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
-	Kind     string `json:"kind"` // port, folder, text or secret (generated when left empty)
+	Kind     string `json:"kind"` // port, folder, text, secret (generated when left empty) or key (a pasted credential, kept in .env)
 	Default  string `json:"default,omitempty"`
 	Help     string `json:"help,omitempty"`
 	Proto    string `json:"proto,omitempty"`    // port: tcp (default), udp or both
 	Advanced bool   `json:"advanced,omitempty"` // folded away in the dialog
-	Required bool   `json:"required,omitempty"` // text, secret: must be filled in (a secret isn't generated)
-	Link     bool   `json:"link,omitempty"`     // port: a web UI, linked after installing
+	Required bool   `json:"required,omitempty"` // text, secret, key: must be filled in (a secret isn't generated)
+	// RequiredWhen makes Required apply only when these conditions hold: comma-separated
+	// option IDs (non-empty), id=value or id!=value. The options it names come first.
+	RequiredWhen string `json:"requiredWhen,omitempty"`
+	Link         bool   `json:"link,omitempty"` // port: a web UI, linked after installing
 }
 
 type Port struct {
@@ -133,8 +136,9 @@ type Result struct {
 var (
 	idRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 	folderRe = regexp.MustCompile(`^(\./|/)[A-Za-z0-9._@+ /-]*$`)
-	textRe   = regexp.MustCompile(`^[A-Za-z0-9._@+:/ -]*$`)
+	textRe   = regexp.MustCompile(`^[A-Za-z0-9._@+:/, -]*$`)
 	secretRe = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
+	keyRe    = regexp.MustCompile(`^[A-Za-z0-9+/=_.@:-]{1,256}$`) // WireGuard keys and similar
 )
 
 func tmpl(name, text string) (*template.Template, error) {
@@ -170,7 +174,7 @@ const shared = `[[define "dri"]]
 // Format is the newest store format this dashboard understands. A store that needs a newer
 // dashboard (new app.json fields, new option kinds) says so with a higher format, and is
 // turned down instead of half understood.
-const Format = 1
+const Format = 2
 
 type storeFile struct {
 	Format int `json:"format"`
@@ -214,7 +218,7 @@ func load(fsys fs.FS) ([]*App, error) {
 			return nil, fmt.Errorf("%s: needs an id, name and description", dir)
 		}
 		for _, o := range a.Options {
-			if !slices.Contains([]string{"port", "folder", "text", "secret"}, o.Kind) {
+			if !slices.Contains([]string{"port", "folder", "text", "secret", "key"}, o.Kind) {
 				return nil, fmt.Errorf("%s: option %s has kind %q", dir, o.ID, o.Kind)
 			}
 		}
@@ -459,6 +463,10 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 		if v == "" {
 			v = o.Default
 		}
+		need := o.Required
+		if o.RequiredWhen != "" {
+			need = whenHolds(o.RequiredWhen, d.Opt)
+		}
 		switch o.Kind {
 		case "port":
 			p, err := strconv.Atoi(v)
@@ -490,20 +498,28 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 				res.Dirs = append(res.Dirs, strings.TrimPrefix(v, "./"))
 			}
 		case "text":
-			if o.Required && v == "" {
+			if need && v == "" {
 				return Result{}, fmt.Errorf("%s: fill this in", o.Label)
 			}
 			if !textRe.MatchString(v) {
-				return Result{}, fmt.Errorf("%s: use letters, digits and . _ @ + : / - only", o.Label)
+				return Result{}, fmt.Errorf("%s: use letters, digits and . _ @ + : / , - only", o.Label)
 			}
 		case "secret":
-			if o.Required && v == "" {
+			if need && v == "" {
 				return Result{}, fmt.Errorf("%s: fill this in", o.Label)
 			}
 			if v == "" {
 				v = randomSecret(32)
 			} else if !secretRe.MatchString(v) {
 				return Result{}, fmt.Errorf("%s: use 8 or more letters and digits", o.Label)
+			}
+			d.Secret[o.ID] = v
+		case "key":
+			if need && v == "" {
+				return Result{}, fmt.Errorf("%s: fill this in", o.Label)
+			}
+			if v != "" && !keyRe.MatchString(v) {
+				return Result{}, fmt.Errorf("%s: use letters, digits and + / = _ . @ : - only", o.Label)
 			}
 			d.Secret[o.ID] = v
 		}
@@ -561,6 +577,29 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 	}
 	res.Dirs = append(res.Dirs, a.Dirs...)
 	return res, nil
+}
+
+// whenHolds checks a RequiredWhen expression: comma-separated option IDs (non-empty),
+// id=value or id!=value; all must hold.
+func whenHolds(expr string, opt map[string]string) bool {
+	for _, c := range strings.Split(expr, ",") {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		if k, v, ok := strings.Cut(c, "!="); ok {
+			if opt[strings.TrimSpace(k)] == strings.TrimSpace(v) {
+				return false
+			}
+		} else if k, v, ok := strings.Cut(c, "="); ok {
+			if opt[strings.TrimSpace(k)] != strings.TrimSpace(v) {
+				return false
+			}
+		} else if opt[c] == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *App) exec(t *template.Template, d Data) (string, error) {
