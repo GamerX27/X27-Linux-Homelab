@@ -20,17 +20,17 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     ports:
-      - "[[.Opt.qbit]]:[[.Opt.qbit]]"
-      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
-      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
-      - "[[.Opt.prowlarr]]:9696"
-      - "[[.Opt.sonarr]]:8989"
-      - "[[.Opt.radarr]]:7878"
-      - "[[.Opt.bazarr]]:6767"
-      - "[[.Opt.flaresolverr]]:8191"
-      - "[[.Opt.proxy]]:8888"
-      - "[[.Opt.shadowsocks]]:8388"
-      - "[[.Opt.shadowsocks]]:8388/udp"
+      - "[[.Bind.qbit]]:[[.Opt.qbit]]"
+      - "[[.Bind.torrent]]:[[.Opt.torrent]]"
+      - "[[.Bind.torrent]]:[[.Opt.torrent]]/udp"
+      - "[[.Bind.prowlarr]]:9696"
+      - "[[.Bind.sonarr]]:8989"
+      - "[[.Bind.radarr]]:7878"
+      - "[[.Bind.bazarr]]:6767"
+      - "[[.Bind.flaresolverr]]:8191"
+      - "[[.Bind.proxy]]:8888"
+      - "[[.Bind.shadowsocks]]:8388"
+      - "[[.Bind.shadowsocks]]:8388/udp"
     volumes:
       - ./gluetun:/gluetun
     environment:
@@ -87,9 +87,9 @@ services:
     network_mode: "service:gluetun"
 [[else]]
     ports:
-      - "[[.Opt.qbit]]:[[.Opt.qbit]]"
-      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
-      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
+      - "[[.Bind.qbit]]:[[.Opt.qbit]]"
+      - "[[.Bind.torrent]]:[[.Opt.torrent]]"
+      - "[[.Bind.torrent]]:[[.Opt.torrent]]/udp"
 [[end]]
     stop_grace_period: 10s
 
@@ -110,7 +110,7 @@ services:
         condition: service_healthy
 [[else]]
     ports:
-      - "[[.Opt.prowlarr]]:9696"
+      - "[[.Bind.prowlarr]]:9696"
 [[end]]
 
   flaresolverr:
@@ -132,7 +132,7 @@ services:
         condition: service_healthy
 [[else]]
     ports:
-      - "[[.Opt.flaresolverr]]:8191"
+      - "[[.Bind.flaresolverr]]:8191"
 [[end]]
 
   sonarr:
@@ -155,7 +155,7 @@ services:
     network_mode: "service:gluetun"
 [[else]]
     ports:
-      - "[[.Opt.sonarr]]:8989"
+      - "[[.Bind.sonarr]]:8989"
 [[end]]
 
   radarr:
@@ -178,7 +178,7 @@ services:
     network_mode: "service:gluetun"
 [[else]]
     ports:
-      - "[[.Opt.radarr]]:7878"
+      - "[[.Bind.radarr]]:7878"
 [[end]]
 
   bazarr:
@@ -201,7 +201,7 @@ services:
     network_mode: "service:gluetun"
 [[else]]
     ports:
-      - "[[.Opt.bazarr]]:6767"
+      - "[[.Bind.bazarr]]:6767"
 [[end]]
 
   seerr:
@@ -216,7 +216,7 @@ services:
       - TZ=[[.TZ]]
       - PORT=5055
     ports:
-      - "[[.Opt.seerr]]:5055"
+      - "[[.Bind.seerr]]:5055"
     volumes:
       - ./seerr:/app/config
     healthcheck:

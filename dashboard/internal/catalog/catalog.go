@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math/big"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -57,6 +58,7 @@ type Port struct {
 	Port   int    `json:"port"`
 	Proto  string `json:"proto"`            // tcp, udp or both
 	Option string `json:"option,omitempty"` // the option it came from
+	Host   string `json:"host,omitempty"`   // bind address, empty for all interfaces
 }
 
 // GPUUse says what an app does with a GPU and which vendors' it can use.
@@ -115,6 +117,7 @@ type Data struct {
 	UID, GID int    // the owner, for apps that run as the user
 	TZ       string
 	Opt      map[string]string // option values by ID
+	Bind     map[string]string // port options: host-side binding ("8222" or "127.0.0.1:8222")
 	Secret   map[string]string // secret options, generated when left empty
 	GPU      *GPUData          // nil without one
 }
@@ -172,9 +175,9 @@ const shared = `[[define "dri"]]
 [[- end]]`
 
 // Format is the newest store format this dashboard understands. A store that needs a newer
-// dashboard (new app.json fields, new option kinds) says so with a higher format, and is
-// turned down instead of half understood.
-const Format = 2
+// dashboard (new app.json fields, new option kinds, new template fields) says so with a
+// higher format, and is turned down instead of half understood.
+const Format = 3
 
 type storeFile struct {
 	Format int `json:"format"`
@@ -455,9 +458,10 @@ type Install struct {
 
 // Render fills the app's templates. hw is the node's hardware, to look up the picked GPU.
 func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Result, error) {
-	d := Data{Name: in.Name, UID: uid, GID: gid, TZ: tz, Opt: map[string]string{}, Secret: map[string]string{}}
+	d := Data{Name: in.Name, UID: uid, GID: gid, TZ: tz, Opt: map[string]string{}, Bind: map[string]string{}, Secret: map[string]string{}}
 	var res Result
 	used := map[string]string{}
+	portAnswers := map[string]string{}
 	for _, o := range a.Options {
 		v := strings.TrimSpace(in.Options[o.ID])
 		if v == "" {
@@ -469,9 +473,9 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 		}
 		switch o.Kind {
 		case "port":
-			p, err := strconv.Atoi(v)
-			if err != nil || p < 1 || p > 65535 {
-				return Result{}, fmt.Errorf("%s: enter a port from 1 to 65535", o.Label)
+			p, host, bind, err := parsePort(v)
+			if err != nil {
+				return Result{}, fmt.Errorf("%s: %w", o.Label, err)
 			}
 			proto := o.Proto
 			if proto == "" {
@@ -484,7 +488,9 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 				}
 				used[key] = o.Label
 			}
-			res.Ports = append(res.Ports, Port{Port: p, Proto: proto, Option: o.ID})
+			res.Ports = append(res.Ports, Port{Port: p, Proto: proto, Option: o.ID, Host: host})
+			d.Bind[o.ID] = bind
+			portAnswers[o.ID] = bind
 			v = strconv.Itoa(p)
 		case "folder":
 			v = strings.TrimSuffix(v, "/")
@@ -553,6 +559,9 @@ func (a *App) Render(in Install, uid, gid int, tz string, hw hardware.Info) (Res
 			res.Answers[k] = v
 		}
 	}
+	for k, v := range portAnswers {
+		res.Answers[k] = v
+	}
 	exec := func(t *template.Template) (string, error) { return a.exec(t, d) }
 	var err error
 	if res.Compose, res.Env, err = a.files2(d); err != nil {
@@ -619,6 +628,35 @@ func (a *App) files2(d Data) (compose, env string, err error) {
 		return "", "", err
 	}
 	return strings.TrimLeft(compose, "\n"), strings.TrimLeft(env, "\n"), nil
+}
+
+// parsePort reads a port option: "8222", or "127.0.0.1:8222" to bind only that address.
+// It returns the port, the bind address ("" for all interfaces) and the host-side
+// binding for compose ("8222" or "127.0.0.1:8222").
+func parsePort(v string) (port int, host, bind string, err error) {
+	if p, aerr := strconv.Atoi(v); aerr == nil {
+		if p < 1 || p > 65535 {
+			return 0, "", "", errors.New("enter a port from 1 to 65535, or address:port like 127.0.0.1:8222")
+		}
+		return p, "", strconv.Itoa(p), nil
+	}
+	h, ps, serr := net.SplitHostPort(v)
+	if serr != nil {
+		return 0, "", "", errors.New("enter a port from 1 to 65535, or address:port like 127.0.0.1:8222")
+	}
+	p, aerr := strconv.Atoi(ps)
+	if aerr != nil || p < 1 || p > 65535 {
+		return 0, "", "", errors.New("enter a port from 1 to 65535, or address:port like 127.0.0.1:8222")
+	}
+	if h == "" {
+		return p, "", strconv.Itoa(p), nil
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return 0, "", "", errors.New("the address must be an IP address, like 127.0.0.1")
+	}
+	host = ip.String()
+	return p, host, net.JoinHostPort(host, strconv.Itoa(p)), nil
 }
 
 func protos(p string) []string {

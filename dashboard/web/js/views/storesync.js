@@ -157,12 +157,13 @@ export async function openAppSettings({ api, name, onDone }) {
   const field = (o) => {
     const v = s.values[o.id] ?? '';
     const input = o.kind === 'port'
-      ? h('input', { type: 'number', min: 1, max: 65535, value: v, inputmode: 'numeric' })
+      ? h('input', { type: 'text', value: v, placeholder: 'port or 127.0.0.1:port', spellcheck: false, autocapitalize: 'off' })
       : h('input', { type: 'text', value: v, spellcheck: false, autocapitalize: 'off', required: !!o.required && !o.requiredWhen });
     inputs[o.id] = input;
+    const hint = o.kind === 'port' ? 'Port, or address:port to bind only that address (like 127.0.0.1:8222).' : '';
     const help = o.kind === 'folder'
       ? `${o.help ? `${o.help} ` : ''}Changing it doesn't move what's in the old folder.`
-      : o.help;
+      : [o.help, hint].filter(Boolean).join(' ');
     return h('label.field', o.label, input, help ? h('span.faint.field-help', help) : null);
   };
   const basic = s.options.filter((o) => !o.advanced);

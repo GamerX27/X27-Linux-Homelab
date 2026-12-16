@@ -218,7 +218,8 @@ async function openInstall(a, n, nodeApi, data) {
   const field = (o) => {
     let input;
     if (o.kind === 'port') {
-      input = h('input', { type: 'number', min: 1, max: 65535, value: o.default || '', inputmode: 'numeric' });
+      input = h('input', { type: 'text', value: o.default || '', placeholder: 'port or 127.0.0.1:port',
+        spellcheck: false, autocapitalize: 'off' });
     } else if (o.kind === 'folder') {
       input = h('input', { type: 'text', value: o.default || '', list: shares.id, spellcheck: false, autocapitalize: 'off' });
       const browse = h('button.btn', { type: 'button', title: 'Pick a folder on the machine or a network share', onclick: async () => {
@@ -242,7 +243,9 @@ async function openInstall(a, n, nodeApi, data) {
     }
     inputs[o.id] = input;
     input.addEventListener('input', () => staleCompose());
-    return h('label.field', o.label, input, o.help ? h('span.faint.field-help', o.help) : null);
+    const hint = o.kind === 'port' ? 'Port, or address:port to bind only that address (like 127.0.0.1:8222).' : '';
+    const help = [o.help, hint].filter(Boolean).join(' ');
+    return h('label.field', o.label, input, help ? h('span.faint.field-help', help) : null);
   };
 
   // GPU: the node's usable ones the app supports, the first (best) picked.
@@ -357,7 +360,8 @@ function appLinks(a, n, ports) {
   const scheme = a.webScheme || 'http';
   if (a.webFixed) return [[a.name, `${scheme}://${host}:${a.webFixed}`]];
   const byId = Object.fromEntries((a.options || []).map((o) => [o.id, o]));
-  return (ports || []).filter((p) => p.option && (p.option === a.webPort || byId[p.option]?.link))
+  const localOnly = (p) => p.host === '127.0.0.1' || p.host === '::1';
+  return (ports || []).filter((p) => p.option && !localOnly(p) && (p.option === a.webPort || byId[p.option]?.link))
     .map((p) => [p.option === a.webPort && !byId[p.option]?.link ? a.name : byId[p.option].label.replace(/ port$/i, ''),
       `${scheme}://${host}:${p.port}`]);
 }

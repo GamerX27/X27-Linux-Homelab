@@ -20,10 +20,13 @@ var phRe = regexp.MustCompile(phPrefix + `([A-Za-z0-9_-]+?)` + phSuffix)
 // their indentation. Options it can't find are left out. gpu is the hardware.GPU ID the
 // stack was rendered with ("" for none).
 func (a *App) Recover(name string, uid, gid int, tz string, hw hardware.Info, gpu, compose, env string) map[string]string {
-	d := Data{Name: name, UID: uid, GID: gid, TZ: tz, Opt: map[string]string{}, Secret: map[string]string{}}
+	d := Data{Name: name, UID: uid, GID: gid, TZ: tz, Opt: map[string]string{}, Bind: map[string]string{}, Secret: map[string]string{}}
 	for _, o := range a.Options {
 		ph := phPrefix + o.ID + phSuffix
 		d.Opt[o.ID] = ph
+		if o.Kind == "port" {
+			d.Bind[o.ID] = ph
+		}
 		if o.Kind == "secret" || o.Kind == "key" {
 			d.Secret[o.ID] = ph
 		}

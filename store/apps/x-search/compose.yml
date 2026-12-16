@@ -6,7 +6,7 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:8080"
+      - "[[.Bind.port]]:8080"
     environment:
       SITE_NAME: [[.Opt.name]]
     volumes:

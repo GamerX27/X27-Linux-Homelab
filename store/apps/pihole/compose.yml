@@ -6,10 +6,10 @@ services:
     env_file: .env
     ports:
       # DNS: what the network points at
-      - "[[.Opt.dns]]:53/tcp"
-      - "[[.Opt.dns]]:53/udp"
+      - "[[.Bind.dns]]:53/tcp"
+      - "[[.Bind.dns]]:53/udp"
       # Web UI
-      - "[[.Opt.port]]:80/tcp"
+      - "[[.Bind.port]]:80/tcp"
     environment:
       - TZ=[[.TZ]]
     volumes:

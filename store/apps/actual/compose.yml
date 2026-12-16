@@ -4,6 +4,6 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:5006"
+      - "[[.Bind.port]]:5006"
     volumes:
       - ./data:/data

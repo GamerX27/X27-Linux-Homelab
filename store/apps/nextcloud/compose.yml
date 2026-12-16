@@ -46,7 +46,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "[[.Opt.port]]:80"
+      - "[[.Bind.port]]:80"
     volumes:
       - ./html:/var/www/html
       - "[[.Opt.data]]:/var/www/html/data"

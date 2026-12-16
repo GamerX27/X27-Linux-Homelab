@@ -10,8 +10,8 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:3000"
-      - "[[.Opt.ssh]]:22"
+      - "[[.Bind.port]]:3000"
+      - "[[.Bind.ssh]]:22"
     environment:
       USER_UID: "[[if eq .UID 0]]1000[[else]][[.UID]][[end]]"
       USER_GID: "[[if eq .UID 0]]1000[[else]][[.GID]][[end]]"

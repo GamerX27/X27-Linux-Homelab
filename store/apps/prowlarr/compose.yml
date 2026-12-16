@@ -8,6 +8,6 @@ services:
       - PGID=[[.GID]]
       - TZ=[[.TZ]]
     ports:
-      - "[[.Opt.port]]:9696"
+      - "[[.Bind.port]]:9696"
     volumes:
       - ./config:/config

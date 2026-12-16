@@ -4,9 +4,9 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.http]]:80"
-      - "[[.Opt.https]]:443"
-      - "[[.Opt.port]]:81"
+      - "[[.Bind.http]]:80"
+      - "[[.Bind.https]]:443"
+      - "[[.Bind.port]]:81"
     environment:
       - TZ=[[.TZ]]
     volumes:

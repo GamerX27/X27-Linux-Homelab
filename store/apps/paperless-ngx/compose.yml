@@ -25,7 +25,7 @@ services:
       - db
       - broker
     ports:
-      - "[[.Opt.port]]:8000"
+      - "[[.Bind.port]]:8000"
     volumes:
       - ./data:/usr/src/paperless/data
       - "[[.Opt.media]]:/usr/src/paperless/media"

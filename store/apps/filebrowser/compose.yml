@@ -5,7 +5,7 @@ services:
     user: "[[.UID]]:[[.GID]]"
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:80"
+      - "[[.Bind.port]]:80"
     volumes:
       - "[[.Opt.files]]:/srv"
       - ./database:/database

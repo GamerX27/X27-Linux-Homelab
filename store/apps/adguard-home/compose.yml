@@ -5,10 +5,10 @@ services:
     restart: unless-stopped
     ports:
       # DNS: what the network points at
-      - "[[.Opt.dns]]:53/tcp"
-      - "[[.Opt.dns]]:53/udp"
+      - "[[.Bind.dns]]:53/tcp"
+      - "[[.Bind.dns]]:53/udp"
       # Web UI (and the setup wizard) until the wizard moves it
-      - "[[.Opt.port]]:3000/tcp"
+      - "[[.Bind.port]]:3000/tcp"
     volumes:
       # work/ holds stats and query log, conf/ the settings and yaml config
       - ./work:/opt/adguardhome/work

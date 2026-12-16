@@ -10,9 +10,9 @@ services:
       - WEBUI_PORT=[[.Opt.port]]
       - TORRENTING_PORT=[[.Opt.torrent]]
     ports:
-      - "[[.Opt.port]]:[[.Opt.port]]"
-      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
-      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
+      - "[[.Bind.port]]:[[.Opt.port]]"
+      - "[[.Bind.torrent]]:[[.Opt.torrent]]"
+      - "[[.Bind.torrent]]:[[.Opt.torrent]]/udp"
     volumes:
       - ./config:/config
       - "[[.Opt.downloads]]:/downloads"

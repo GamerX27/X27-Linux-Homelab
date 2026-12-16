@@ -5,7 +5,7 @@ services:
     user: "[[.UID]]:[[.GID]]"
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:4533"
+      - "[[.Bind.port]]:4533"
     environment:
       - TZ=[[.TZ]]
     volumes:

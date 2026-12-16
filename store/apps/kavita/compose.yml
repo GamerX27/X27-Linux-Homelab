@@ -4,7 +4,7 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:5000"
+      - "[[.Bind.port]]:5000"
     environment:
       - TZ=[[.TZ]]
     volumes:

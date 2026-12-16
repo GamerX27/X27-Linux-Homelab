@@ -8,7 +8,7 @@ services:
     env_file:
       - .env
     ports:
-      - "[[.Opt.port]]:2283"
+      - "[[.Bind.port]]:2283"
     depends_on:
       - redis
       - database

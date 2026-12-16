@@ -135,6 +135,8 @@ func TestOptionChecks(t *testing.T) {
 	a, _ := Get("jellyfin")
 	for _, bad := range []map[string]string{
 		{"port": "0"}, {"port": "70000"}, {"port": "abc"},
+		{"port": "127.0.0.1:0"}, {"port": "127.0.0.1:70000"}, {"port": "127.0.0.1:abc"},
+		{"port": "127.0.0.1"}, {"port": "not-an-ip:8222"}, {"port": "127.0.0.1:8222:extra"},
 		{"media": "../etc"}, {"media": "/x/../etc"}, {"media": "media"}, {"media": "/a:b"}, {"media": `/a"b`}, {"media": "/a$b"}, {"media": "/a\nb"},
 	} {
 		if _, err := a.Render(Install{Name: "j", Options: bad}, 1, 1, "UTC", testHW); err == nil {
@@ -144,6 +146,41 @@ func TestOptionChecks(t *testing.T) {
 	q, _ := Get("qbittorrent")
 	if _, err := q.Render(Install{Name: "q", Options: map[string]string{"port": "6881"}}, 1, 1, "UTC", testHW); err == nil {
 		t.Error("two options on one port were accepted")
+	}
+}
+
+func TestPortBindAddress(t *testing.T) {
+	a, _ := Get("vaultwarden")
+	r, err := a.Render(Install{Name: "v", Options: map[string]string{"port": "127.0.0.1:8222"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, `"127.0.0.1:8222:80"`) {
+		t.Errorf("compose:\n%s", r.Compose)
+	}
+	if len(r.Ports) != 1 || r.Ports[0].Port != 8222 || r.Ports[0].Host != "127.0.0.1" {
+		t.Errorf("ports: %+v", r.Ports)
+	}
+	if r.Answers["port"] != "127.0.0.1:8222" {
+		t.Errorf("answers: %v", r.Answers)
+	}
+	if got := a.Recover("v", 1000, 1000, "UTC", testHW, "", r.Compose, r.Env); got["port"] != "127.0.0.1:8222" {
+		t.Errorf("recovered %v", got)
+	}
+	// IPv6 and a plain port still work.
+	r, err = a.Render(Install{Name: "v", Options: map[string]string{"port": "[::1]:8222"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, `"[::1]:8222:80"`) || r.Ports[0].Host != "::1" {
+		t.Errorf("ipv6:\n%s\n%+v", r.Compose, r.Ports)
+	}
+	r, err = a.Render(Install{Name: "v", Options: map[string]string{"port": "8222"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, `"8222:80"`) || r.Ports[0].Host != "" || r.Answers["port"] != "8222" {
+		t.Errorf("plain:\n%s\n%+v", r.Compose, r.Ports)
 	}
 }
 

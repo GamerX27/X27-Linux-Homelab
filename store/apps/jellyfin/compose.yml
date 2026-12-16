@@ -4,7 +4,7 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:8096"
+      - "[[.Bind.port]]:8096"
     environment:
       - PUID=[[.UID]]
       - PGID=[[.GID]]

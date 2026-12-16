@@ -13,7 +13,7 @@ lands on running apps: test it first (below), and push to `testing` before `main
 ## Layout
 
 ```
-store.json            {"format": 1}: the newest format the dashboard reads (see below)
+store.json            {"format": 3}: the newest format the dashboard reads (see below)
 ICONS.md              where the icons come from
 apps/<id>/            one folder per app; <id> is lower-case letters, digits and -
   app.json            name, category, description, website, the install dialog's options, notes
@@ -25,13 +25,17 @@ apps/<id>/            one folder per app; <id> is lower-case letters, digits and
 
 Templates are Go `text/template` with `[[ ]]` delimiters, so compose's own `${VAR}` and
 `$$` are left alone. They get `[[.Name]]` (the stack name, use it for `container_name`),
-`[[.UID]]`/`[[.GID]]`, `[[.TZ]]`, `[[.Opt.<id>]]` for each option, `[[.Secret.<id>]]` for
-secrets and `[[.GPU]]` (nil without one; `[[template "gpu" .]]` hands it to a service). Look at
-an existing app close to yours, and see `dashboard/internal/catalog/catalog.go` for every field.
+`[[.UID]]`/`[[.GID]]`, `[[.TZ]]`, `[[.Opt.<id>]]` for each option, `[[.Bind.<id>]]` for a port
+option's host-side binding, `[[.Secret.<id>]]` for secrets and `[[.GPU]]` (nil without one;
+`[[template "gpu" .]]` hands it to a service). Look at an existing app close to yours, and see
+`dashboard/internal/catalog/catalog.go` for every field.
 
 Option kinds: `port`, `folder`, `text` and `secret` (generated when left empty, unless
-`"required": true`). `"required": true` on a text or secret means the install dialog won't go on
-without it. Secrets are only kept in the app's `.env`.
+`"required": true`). A port option takes a port (`8222`) or `address:port` (`127.0.0.1:8222`)
+to bind only that address. In `ports:`, use `[[.Bind.<id>]]` for the host side and
+`[[.Opt.<id>]]` for the container port (and for env vars and notes). `"required": true` on a
+text or secret means the install dialog won't go on without it. Secrets are only kept in the
+app's `.env`.
 
 Everything but secrets can be changed after installing, under Settings on the app's page: the
 dashboard renders the app again with the new answers (backing up the old files), changes only
@@ -60,7 +64,7 @@ keeps the store it has when the check fails.
 
 `store.json`'s `format` is the newest store format a dashboard has to understand. A dashboard
 turns down a store with a higher format and keeps its current one, so: when an app needs
-something a released dashboard doesn't read yet (a new `app.json` field, a new option kind),
-add it to the dashboard, raise `catalog.Format` there and `format` here, and push the store
-change only after the OS images with that dashboard are out. Dashboards also reject unknown
-`app.json` fields, which is what makes this safe.
+something a released dashboard doesn't read yet (a new `app.json` field, a new option kind,
+a new template field), add it to the dashboard, raise `catalog.Format` there and `format`
+here, and push the store change only after the OS images with that dashboard are out.
+Dashboards also reject unknown `app.json` fields, which is what makes this safe.

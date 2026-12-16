@@ -4,4 +4,4 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     ports:
-      - "[[.Opt.port]]:80"
+      - "[[.Bind.port]]:80"
