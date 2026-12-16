@@ -357,6 +357,9 @@ seconds (VRRP through keepalived, unicast between the members).
   chosen member takes it.
 - Members must be paired by their IPv4 address. Setting the address up makes the main node's
   certificate again so it includes it; browsers and MCP clients see a new fingerprint once.
+- Removing a paired node that's a member takes it out of the members; a virtual IP left with
+  fewer than two members is turned off. Turning the virtual IP off doesn't need the other
+  members online: one that's off stops its keepalived when it answers again.
 - A virtual IP set up before the Cluster page (main node + standby) becomes a cluster virtual
   IP with those two members when the main node starts.
 

@@ -351,6 +351,9 @@ func NewMain(o Options) (http.Handler, error) {
 		n, err := store.Remove(r.PathValue("id"))
 		if err == nil {
 			go store.Unpair(n)
+			if err = cl.forgetNode(n.ID); err == nil {
+				cl.Kick()
+			}
 		}
 		result(w, r, "remove node "+n.Name, "", err)
 	})
@@ -557,6 +560,11 @@ func NewNode(o Options) http.Handler {
 		if err == nil {
 			cfg.TokenHash = ""
 			err = cfg.Save()
+		}
+		if vip.Load().Enabled {
+			if verr := vip.Apply(vip.Config{}); verr != nil && err == nil {
+				err = verr
+			}
 		}
 		log.Printf("main node at %s unpaired this node", r.RemoteAddr)
 		activity.Add(activity.Entry{Via: "main node", Action: "unpaired by the main node at " + r.RemoteAddr, OK: true})

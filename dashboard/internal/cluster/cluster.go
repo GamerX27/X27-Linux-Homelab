@@ -207,6 +207,29 @@ func (v VIPConfig) MemberIDs() []string {
 
 func (s State) IsMember(id string) bool { return slices.Contains(s.MemberIDs(), id) }
 
+// RemoveNode takes a node out of the virtual IP's members and the shares that name it.
+// A virtual IP left with fewer than two members is turned off.
+func RemoveNode(id string) (State, error) {
+	return Update(func(s *State) error {
+		s.VIP.Members = slices.DeleteFunc(s.VIP.Members, func(m Member) bool { return m.NodeID == id })
+		s.VIP.Members = Priorities(s.VIP.Members)
+		for i := len(s.Shares) - 1; i >= 0; i-- {
+			if len(s.Shares[i].Nodes) == 0 {
+				continue
+			}
+			s.Shares[i].Nodes = slices.DeleteFunc(s.Shares[i].Nodes, func(n string) bool { return n == id })
+			if len(s.Shares[i].Nodes) == 0 {
+				// It was only on the removed node; nowhere left to mount it.
+				s.Shares = slices.Delete(s.Shares, i, i+1)
+			}
+		}
+		if s.VIP.Enabled && len(s.VIP.Members) < 2 {
+			s.VIP.Enabled = false
+		}
+		return nil
+	})
+}
+
 func (s State) Share(name string) (Share, bool) {
 	for _, sh := range s.Shares {
 		if sh.Name == name {

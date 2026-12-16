@@ -94,6 +94,24 @@ func (s *vipSync) push() map[string]error {
 	st := cluster.Load()
 	errs := map[string]error{}
 	if !st.VIP.Enabled {
+		// The virtual IP is off. A member that was offline when it was turned off still runs
+		// keepalived: tell it to stop once it answers.
+		for _, id := range st.MemberIDs() {
+			if id == cluster.LocalID {
+				continue
+			}
+			n, ok := s.store.Get(id)
+			if !ok {
+				continue
+			}
+			var vs vip.Status
+			if err := s.store.GetJSON(n, "/settings/vip", 6*time.Second, &vs); err != nil || !vs.Enabled {
+				continue
+			}
+			if err := s.store.PostBody(n, "", "/settings/vip", 30*time.Second, vip.Config{}, nil); err != nil {
+				log.Printf("virtual IP: turning it off on %s: %v", n.Name, err)
+			}
+		}
 		return errs
 	}
 	host, _ := os.Hostname()
