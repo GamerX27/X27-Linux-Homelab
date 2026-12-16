@@ -102,6 +102,15 @@ func (c *clusterMain) Kick() {
 	c.sync.Kick()
 }
 
+// paired reports whether id is a node the main node still has paired (or itself).
+func (c *clusterMain) paired(id string) bool {
+	if id == cluster.LocalID {
+		return true
+	}
+	_, ok := c.nodes.store.Get(id)
+	return ok
+}
+
 // forgetNode takes a node that's no longer paired out of the cluster settings. A virtual
 // IP left with fewer than two members is turned off here too.
 func (c *clusterMain) forgetNode(id string) error {
@@ -109,10 +118,11 @@ func (c *clusterMain) forgetNode(id string) error {
 		return nil
 	}
 	wasEnabled := cluster.Load().VIP.Enabled
-	if _, err := cluster.RemoveNode(id); err != nil {
+	st, err := cluster.RemoveNode(id)
+	if err != nil {
 		return err
 	}
-	if wasEnabled && !cluster.Load().VIP.Enabled && vip.Load().Enabled {
+	if wasEnabled && !st.VIP.Enabled && vip.Load().Enabled {
 		return vip.Apply(vip.Config{})
 	}
 	return nil
@@ -125,10 +135,7 @@ func (c *clusterMain) pruneUnpaired() {
 		return
 	}
 	for _, id := range cluster.Load().MemberIDs() {
-		if id == cluster.LocalID {
-			continue
-		}
-		if _, ok := c.nodes.store.Get(id); ok {
+		if c.paired(id) {
 			continue
 		}
 		if err := c.forgetNode(id); err != nil {
@@ -417,12 +424,11 @@ func (c *clusterMain) setVIP(r *http.Request, enabled bool, address string, pref
 		return c.nodes.JSON(userOf(r), id, "POST", "/settings/vip", vip.Config{}, nil, 30*time.Second)
 	}
 	if !enabled {
+		members := old.MemberIDs()
 		var errs []string
-		for _, id := range slices.Backward(old.MemberIDs()) {
-			if id != cluster.LocalID {
-				if _, ok := c.nodes.store.Get(id); !ok {
-					continue // the node was removed; nothing to turn off there
-				}
+		for _, id := range slices.Backward(members) {
+			if !c.paired(id) {
+				continue // the node was removed; nothing to turn off there
 			}
 			if err := off(id); err != nil {
 				if id == cluster.LocalID {
@@ -433,20 +439,14 @@ func (c *clusterMain) setVIP(r *http.Request, enabled bool, address string, pref
 				}
 			}
 		}
-		if !slices.Contains(old.MemberIDs(), cluster.LocalID) && vip.Load().Enabled {
+		if !slices.Contains(members, cluster.LocalID) && vip.Load().Enabled {
 			if err := vip.Apply(vip.Config{}); err != nil {
 				errs = append(errs, c.name(cluster.LocalID)+": "+err.Error())
 			}
 		}
 		if _, err := cluster.Update(func(s *cluster.State) error {
 			s.VIP.Enabled = false
-			s.VIP.Members = slices.DeleteFunc(s.VIP.Members, func(m cluster.Member) bool {
-				if m.NodeID == cluster.LocalID {
-					return false
-				}
-				_, ok := c.nodes.store.Get(m.NodeID)
-				return !ok
-			})
+			s.VIP.Members = slices.DeleteFunc(s.VIP.Members, func(m cluster.Member) bool { return !c.paired(m.NodeID) })
 			s.VIP.Members = cluster.Priorities(s.VIP.Members)
 			return nil
 		}); err != nil {
@@ -524,13 +524,8 @@ func (c *clusterMain) setVIP(r *http.Request, enabled bool, address string, pref
 		}
 	}
 	for _, id := range old.MemberIDs() {
-		if slices.Contains(ids, id) {
+		if slices.Contains(ids, id) || !c.paired(id) {
 			continue
-		}
-		if id != cluster.LocalID {
-			if _, ok := c.nodes.store.Get(id); !ok {
-				continue
-			}
 		}
 		if err := off(id); err != nil {
 			log.Printf("virtual IP: turning it off on %s: %v", c.name(id), err)

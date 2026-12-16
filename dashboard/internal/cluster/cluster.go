@@ -210,6 +210,10 @@ func (s State) IsMember(id string) bool { return slices.Contains(s.MemberIDs(), 
 // RemoveNode takes a node out of the virtual IP's members and the shares that name it.
 // A virtual IP left with fewer than two members is turned off.
 func RemoveNode(id string) (State, error) {
+	st := Load()
+	if !st.IsMember(id) && !slices.ContainsFunc(st.Shares, func(sh Share) bool { return slices.Contains(sh.Nodes, id) }) {
+		return st, nil
+	}
 	return Update(func(s *State) error {
 		s.VIP.Members = slices.DeleteFunc(s.VIP.Members, func(m Member) bool { return m.NodeID == id })
 		s.VIP.Members = Priorities(s.VIP.Members)
