@@ -6,7 +6,7 @@ import { featureCards, CLAIMED_SERVICES } from './features.js';
 export function renderSettings(el, { api, node, refreshNodes }) {
   const top = h('div.card-slot', loadingCard());
   const services = featureCards(api, node, { services: { except: CLAIMED_SERVICES }, title: 'Services',
-    intro: 'Other system services you can turn on or off. SSH is under Network, Docker under Docker → Engine.' });
+    intro: 'Other system services you can turn on or off. SSH is under Network, Docker under Apps → Docker settings.' });
   let stopped = false;
   clear(el, h('div.stack', top, services));
 

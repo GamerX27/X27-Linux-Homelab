@@ -196,7 +196,7 @@ func (s *StackJobs) Start(o Owner, name, action string, deleteFolder bool) (Stac
 		}
 		if action == "start" || action == "recreate" || action == "apply" || action == "restart" || action == "resume" {
 			s.phase(name, "checking")
-			s.logLine(name, "Checking that the containers stay up…")
+			s.logLine(name, "Checking that the containers stay up")
 			return s.watch(name), nil
 		}
 		return "", nil
@@ -349,7 +349,7 @@ func (s *StackJobs) install(p Project, name string) (string, error) {
 		return "", err
 	}
 	s.phase(name, "checking")
-	s.logLine(name, "Checking that the containers stay up…")
+	s.logLine(name, "Checking that the containers stay up")
 	return s.watch(name), nil
 }
 

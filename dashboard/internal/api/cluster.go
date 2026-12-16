@@ -102,6 +102,48 @@ func (c *clusterMain) Kick() {
 	c.sync.Kick()
 }
 
+// paired reports whether id is a node the main node still has paired (or itself).
+func (c *clusterMain) paired(id string) bool {
+	if id == cluster.LocalID {
+		return true
+	}
+	_, ok := c.nodes.store.Get(id)
+	return ok
+}
+
+// forgetNode takes a node that's no longer paired out of the cluster settings. A virtual
+// IP left with fewer than two members is turned off here too.
+func (c *clusterMain) forgetNode(id string) error {
+	if c == nil || c.readOnly {
+		return nil
+	}
+	wasEnabled := cluster.Load().VIP.Enabled
+	st, err := cluster.RemoveNode(id)
+	if err != nil {
+		return err
+	}
+	if wasEnabled && !st.VIP.Enabled && vip.Load().Enabled {
+		return vip.Apply(vip.Config{})
+	}
+	return nil
+}
+
+// pruneUnpaired forgets members that aren't paired anymore (removed before this cleanup
+// existed, or while the main node was down).
+func (c *clusterMain) pruneUnpaired() {
+	if c == nil || c.readOnly {
+		return
+	}
+	for _, id := range cluster.Load().MemberIDs() {
+		if c.paired(id) {
+			continue
+		}
+		if err := c.forgetNode(id); err != nil {
+			log.Printf("cluster: forgetting unpaired node %s: %v", id, err)
+		}
+	}
+}
+
 func (c *clusterMain) name(id string) string {
 	if c.readOnly {
 		// A stand-in: "local" in the settings is the main node, and this node is its own id.
@@ -240,6 +282,7 @@ func clusterMainRoutes(api *http.ServeMux, local *Local, localAPI http.Handler, 
 	c := &clusterMain{nodes: clusterNodes{moveNodes{localAPI: localAPI, store: store}}, local: local, readOnly: readOnly}
 	if !readOnly {
 		migrateVIP()
+		c.pruneUnpaired()
 		c.sync = newVIPSync(store)
 		c.shares = cluster.NewShares(c.nodes)
 		go c.shares.Loop()
@@ -381,15 +424,35 @@ func (c *clusterMain) setVIP(r *http.Request, enabled bool, address string, pref
 		return c.nodes.JSON(userOf(r), id, "POST", "/settings/vip", vip.Config{}, nil, 30*time.Second)
 	}
 	if !enabled {
+		members := old.MemberIDs()
 		var errs []string
-		for _, id := range slices.Backward(old.MemberIDs()) {
+		for _, id := range slices.Backward(members) {
+			if !c.paired(id) {
+				continue // the node was removed; nothing to turn off there
+			}
 			if err := off(id); err != nil {
-				errs = append(errs, c.name(id)+": "+err.Error())
+				if id == cluster.LocalID {
+					errs = append(errs, c.name(id)+": "+err.Error())
+				} else {
+					// A member that's off gets it turned off when it answers again (vipSync).
+					log.Printf("virtual IP: turning it off on %s: %v", c.name(id), err)
+				}
 			}
 		}
-		if _, err := cluster.Update(func(s *cluster.State) error { s.VIP.Enabled = false; return nil }); err != nil {
+		if !slices.Contains(members, cluster.LocalID) && vip.Load().Enabled {
+			if err := vip.Apply(vip.Config{}); err != nil {
+				errs = append(errs, c.name(cluster.LocalID)+": "+err.Error())
+			}
+		}
+		if _, err := cluster.Update(func(s *cluster.State) error {
+			s.VIP.Enabled = false
+			s.VIP.Members = slices.DeleteFunc(s.VIP.Members, func(m cluster.Member) bool { return !c.paired(m.NodeID) })
+			s.VIP.Members = cluster.Priorities(s.VIP.Members)
+			return nil
+		}); err != nil {
 			return "", err
 		}
+		c.sync.Kick()
 		return "", errList(errs)
 	}
 	if len(ids) < 2 {
@@ -461,10 +524,11 @@ func (c *clusterMain) setVIP(r *http.Request, enabled bool, address string, pref
 		}
 	}
 	for _, id := range old.MemberIDs() {
-		if !slices.Contains(ids, id) {
-			if err := off(id); err != nil {
-				log.Printf("virtual IP: turning it off on %s: %v", c.name(id), err)
-			}
+		if slices.Contains(ids, id) || !c.paired(id) {
+			continue
+		}
+		if err := off(id); err != nil {
+			log.Printf("virtual IP: turning it off on %s: %v", c.name(id), err)
 		}
 	}
 	if !slices.Contains(ids, cluster.LocalID) && vip.Load().Enabled {

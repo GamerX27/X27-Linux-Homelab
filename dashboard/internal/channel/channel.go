@@ -236,7 +236,7 @@ func fakeLogLocked() string {
 			about = c.About
 		}
 	}
-	lines := []string{"Switching to " + fake.target + " (" + about + "):", "Pulling manifest…"}
+	lines := []string{"Switching to " + fake.target + " (" + about + "):", "Pulling manifest"}
 	el := time.Since(fake.started)
 	n := min(20, int(el*20/(fakeSwitchTime-5*time.Second)))
 	for i := 1; i <= n; i++ {

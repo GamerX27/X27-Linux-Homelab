@@ -19,11 +19,14 @@ stages:
       - type: containerfile
         snippets:
           - COPY dashboard /src
+          # The App store, for the catalog tests (found by walking up from /src).
+          - COPY store /store
           - |
             RUN set -eu \
                 && dnf5 -y install --setopt=install_weak_deps=False golang pam-devel \
                 && cd /src \
                 && export GOFLAGS=-mod=readonly CGO_ENABLED=1 \
+                && for i in 1 2 3 4 5; do go mod download all && break; if [ "$i" = 5 ]; then exit 1; fi; sleep 5; done \
                 && go vet ./... \
                 && go test ./... \
                 && go build -trimpath -ldflags "-s -w -X main.version=$(cat build-number 2>/dev/null || date -u +%Y.%m.%d)" -o /out/dashboard . \

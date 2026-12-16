@@ -19,8 +19,8 @@ export function renderUpdatesHub(el, { nodes, rollout, refreshNodes, menuButton 
       h('td', s ? (s.autoUpdate ? `On · ${nextRun(s.autoUpdateNext)}` : h('span.faint', 'Off')) : '—'),
       h('td', h('span.status', { class: cls }, status)));
     });
-    clear(os, h('div.card.flush', h('div.attention-head', 'OS image per node'),
-      table(['Node', 'Running', 'Channel', 'Installs on its own', 'Status'], rows, 'Loading…')));
+    clear(os, h('div.card.flush', h('div.attention-head', 'OS image per machine'),
+      table(['Machine', 'Running', 'Channel', 'Installs on its own', 'Status'], rows, 'Loading')));
   };
   clear(el,
     h('div.page-head', h('div.row', menuButton(), h('div', h('h1', 'Updates'), h('div.sub', 'The OS image and the apps\' container images')))),

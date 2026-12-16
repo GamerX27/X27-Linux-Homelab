@@ -33,7 +33,7 @@ function renderAccount(el, { me, avatar, profileDialog, themeSelect, logout }) {
   clear(el,
     h('div.page-head', h('div', h('h1', 'Account'), h('div.sub', `Signed in as ${me.user}`))),
     h('div.stack',
-      card({ title: 'Profile picture', actions: h('button.btn', { onclick: profileDialog }, 'Change…') },
+      card({ title: 'Profile picture', actions: h('button.btn', { onclick: profileDialog }, 'Change') },
         h('div.row', avatar(me.user, me.gravatar, 48), h('span.muted', me.gravatar ? 'From Gravatar' : 'No picture; your initials show instead'))),
       card({ title: 'Theme' }, h('div.row', h('span.muted', 'Light, dark, or follow the system'), h('span.spacer'), themeSelect())),
       card({ title: 'Session', actions: h('button.btn.danger', { onclick: logout }, 'Log out') },

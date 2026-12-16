@@ -82,7 +82,7 @@ func logArgs(args map[string]any) string {
 	for k, v := range args {
 		s := fmt.Sprint(v)
 		if len(s) > 40 {
-			s = s[:40] + "…"
+			s = s[:40]
 		}
 		keys = append(keys, k+"="+s)
 	}

@@ -2,44 +2,55 @@ import { h, clear, icon, toast, modal, autoPending, menu, confirmAction } from '
 import * as api from './api.js';
 import { renderHome } from './views/home.js';
 import { renderDockerHub } from './views/dockerhub.js';
+import { renderAppPage } from './views/docker.js';
 import { renderCatalog } from './views/catalog.js';
-import { renderNodes, nodeState } from './views/fleet.js';
+import { renderNodes, nodeState, addNodeDialog } from './views/fleet.js';
 import { renderUpdatesHub } from './views/updatehub.js';
 import { renderFilesHub } from './views/fileshub.js';
-import { renderSystemHub } from './views/systemhub.js';
 import { renderPrefs } from './views/prefs.js';
 import { renderOverview } from './views/overview.js';
 import { renderUpdates } from './views/updates.js';
 import { renderRollout } from './views/rollout.js';
+import { renderSettings } from './views/settings.js';
+import { renderNetwork } from './views/network.js';
+import { renderUsers } from './views/users.js';
+import { renderLogs } from './views/journal.js';
+import { renderTerminal } from './views/terminal.js';
+import { renderExport } from './views/backup.js';
 
-// The node page: the machine itself. Everything else lives in a hub in the sidebar, and the
-// shortcut row under the title leads there with this node picked.
+// The machine page: everything about one machine, and nothing else. Apps, files and updates
+// for every machine have their own places in the sidebar.
 const TABS = [
   ['overview', 'Overview', renderOverview],
   ['updates', 'Updates', renderUpdates],
+  ['general', 'General', renderSettings],
+  ['network', 'Network', renderNetwork],
+  ['users', 'Users', renderUsers],
+  ['logs', 'Logs', renderLogs],
+  ['terminal', 'Terminal', renderTerminal],
+  ['export', 'Export & import', renderExport],
 ];
 
-// Node tabs that moved to the sidebar hubs, so old links and bookmarks still land there. Keys
-// are a tab or tab/sub-tab; the node becomes ?node=<id> on the way, so root, path and unit
-// survive. '#/settings/changes' is the Activity page, filtered to the node.
+// Old machine tabs, so old links and bookmarks still land somewhere. Keys are a tab or
+// tab/sub-tab. A value starting with '#/' is a page outside the machine page, which gets the
+// machine as ?node=<id>; anything else is a tab here.
 const ALIASES = {
-  docker: '#/docker', 'docker/apps': '#/docker', 'docker/backups': '#/docker/backups', 'docker/images': '#/docker/images',
-  'docker/volumes': '#/docker/volumes', 'docker/settings': '#/docker/engine',
+  docker: '#/apps', 'docker/apps': '#/apps', 'docker/backups': '#/apps/backups', 'docker/images': '#/apps/images',
+  'docker/volumes': '#/apps/volumes', 'docker/settings': '#/apps/engine',
   files: '#/files', 'files/files': '#/files', 'files/shares': '#/files/shares', storage: '#/files/shares',
-  network: '#/system/network', system: '#/system', 'system/general': '#/system', 'system/settings': '#/system',
-  settings: '#/system', 'system/users': '#/system/users', users: '#/system/users', 'system/logs': '#/system/logs', logs: '#/system/logs',
-  'system/export': '#/system/export', 'backup/export': '#/system/export', terminal: '#/system/terminal',
-  backup: '#/docker/backups', 'backup/backups': '#/docker/backups',
+  system: 'general', 'system/general': 'general', 'system/settings': 'general', settings: 'general',
+  'system/network': 'network', 'system/users': 'users', 'system/logs': 'logs', 'system/terminal': 'terminal',
+  'system/export': 'export', 'backup/export': 'export',
+  backup: '#/apps/backups', 'backup/backups': '#/apps/backups',
   features: 'updates', 'system/features': 'updates',
   activity: '#/settings/changes', 'system/activity': '#/settings/changes',
 };
 
-// Pages that changed address, so old links and bookmarks still land on them: #/apps is the
-// Docker page, Cluster, Integrations and Activity live under Settings, and the old Storage
-// hub's sections moved to Docker → Backups and Files → Network shares.
-const MOVED = [['#/apps', '#/docker'], ['#/cluster', '#/settings/cluster'],
+// Pages that changed address. The longest prefix comes first.
+const MOVED = [['#/docker/install', '#/store'], ['#/apps/install', '#/store'], ['#/docker', '#/apps'],
+  ['#/nodes', '#/machines'], ['#/cluster', '#/settings/cluster'],
   ['#/integrations', '#/settings/integrations'], ['#/activity', '#/settings/changes'],
-  ['#/storage/shares', '#/files/shares'], ['#/storage/backups', '#/docker/backups'], ['#/storage', '#/docker/backups']];
+  ['#/storage/shares', '#/files/shares'], ['#/storage/backups', '#/apps/backups'], ['#/storage', '#/apps/backups']];
 
 const root = document.getElementById('root');
 const state = { me: null, nodes: [], rollout: null, cleanup: null, nodesTimer: null,
@@ -112,21 +123,22 @@ function showLogin() {
 let shell;
 
 function showApp() {
-  const nav = h('nav.side-nodes');
   const main = h('main.main');
+  // One link per thing you'd come to do. A machine is a filter on these pages, not a place;
+  // the Machines page is where one machine's own settings live.
+  const link = (route, href, ic, name) => h('a.side-link', { href, 'data-route': route },
+    icon(ic, 16), h('span.name', name), h('span.side-count', { 'data-count': route }));
   const app = h('div.app',
     h('aside.sidebar',
       h('div.brand', icon('server', 22), 'Homelab'),
-      h('div.side-label', 'Global'),
-      h('a.side-link', { href: '#/', 'data-route': 'home' }, icon('home', 16), h('span.name', 'Home')),
-      h('a.side-link', { href: '#/nodes', 'data-route': 'nodes' }, icon('server', 16), h('span.name', 'Nodes')),
-      h('a.side-link', { href: '#/docker', 'data-route': 'docker' }, icon('box', 16), h('span.name', 'Docker')),
-      h('a.side-link', { href: '#/files', 'data-route': 'files' }, icon('folder', 16), h('span.name', 'Files')),
-      h('a.side-link', { href: '#/system', 'data-route': 'system' }, icon('cpu', 16), h('span.name', 'System')),
-      h('a.side-link', { href: '#/updates', 'data-route': 'updates' }, icon('download', 16), h('span.name', 'Updates')),
-      h('a.side-link', { href: '#/settings', 'data-route': 'settings' }, icon('pencil', 16), h('span.name', 'Settings')),
-      h('div.side-label', 'Nodes'),
-      nav,
+      h('nav.side-main', { 'aria-label': 'Main' },
+        link('home', '#/', 'home', 'Home'),
+        link('apps', '#/apps', 'box', 'Apps'),
+        link('store', '#/store', 'store', 'App store'),
+        link('files', '#/files', 'folder', 'Files'),
+        link('updates', '#/updates', 'download', 'Updates'),
+        link('machines', '#/machines', 'server', 'Machines'),
+        link('settings', '#/settings', 'sliders', 'Settings')),
       h('div.side-foot',
         h('button.profile-btn', { onclick: () => { location.hash = '#/settings/account'; }, title: 'Account settings' },
           state.avatarEl = avatar(state.me.user, state.me.gravatar),
@@ -137,7 +149,7 @@ function showApp() {
     h('div.nav-scrim', { 'aria-hidden': 'true' }),
     main);
   app.addEventListener('click', (e) => { if (e.target.closest('.side-link, .nav-scrim')) app.classList.remove('nav-open'); });
-  shell = { app, nav, main };
+  shell = { app, main };
   // A standby holding the virtual IP while the main node is down.
   shell.banner = state.me.standbyFor ? h('div.standby-banner', { role: 'status' }) : null;
   drawBanner();
@@ -247,22 +259,30 @@ function drawBanner() {
     `Changes to nodes, API tokens and cluster settings made here aren't kept; make them on ${main}.`);
 }
 
+// The sidebar: which link is the current page, and small counts where something waits for
+// the user (OS and app updates, machines that don't answer).
 function renderNav() {
   if (!shell) return;
   const cur = parseRoute();
-  clear(shell.nav, state.nodes.map((n) => {
-    const [cls, label] = nodeStatus(n);
-    return h('a.side-link', { href: n.absent ? '#/' : `#/n/${n.id}/overview`, class: cur.id === n.id ? 'active' : '', title: n.absent ? n.error : `${n.name}: ${label}` },
-      h('span.dot', { class: cls, 'aria-label': label }), h('span.name', n.name),
-      n.summary?.updateAvailable && !autoPending(n.summary) ? h('span.badge.update', { title: 'OS update available' }, '') : null);
-  }));
-  shell.app.querySelector('[data-route=home]').classList.toggle('active', !cur.id && !cur.update && !cur.dockerHub && !cur.nodes && !cur.filesHub && !cur.systemHub && !cur.updatesHub && !cur.settings);
-  shell.app.querySelector('[data-route=docker]').classList.toggle('active', !!cur.dockerHub);
-  shell.app.querySelector('[data-route=nodes]').classList.toggle('active', !!cur.nodes);
-  shell.app.querySelector('[data-route=files]').classList.toggle('active', !!cur.filesHub);
-  shell.app.querySelector('[data-route=system]').classList.toggle('active', !!cur.systemHub);
-  shell.app.querySelector('[data-route=updates]').classList.toggle('active', !!cur.updatesHub);
-  shell.app.querySelector('[data-route=settings]').classList.toggle('active', !!cur.settings);
+  const page = cur.update || cur.updatesHub ? 'updates' : cur.id || cur.machines ? 'machines'
+    : cur.store ? 'store' : cur.dockerHub || cur.appPage ? 'apps' : cur.filesHub ? 'files' : cur.settings ? 'settings' : 'home';
+  shell.app.querySelectorAll('.side-main [data-route]').forEach((a) => {
+    a.classList.toggle('active', a.dataset.route === page);
+    if (a.dataset.route === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const list = state.nodes.filter((n) => !n.absent);
+  const online = list.filter((n) => n.online && n.summary);
+  const counts = {
+    updates: online.filter((n) => n.summary.updateAvailable && !autoPending(n.summary)).length
+      + online.reduce((a, n) => a + (n.summary.containerUpdates || 0), 0),
+    machines: list.filter((n) => !n.online).length,
+  };
+  shell.app.querySelectorAll('.side-count').forEach((c) => {
+    const k = c.dataset.count, v = counts[k] || 0;
+    c.textContent = v ? String(v) : '';
+    c.classList.toggle('crit', k === 'machines' && v > 0);
+    c.title = !v ? '' : k === 'machines' ? `${v} offline` : `${v} waiting`;
+  });
 }
 
 function findNode(id) {
@@ -282,7 +302,7 @@ function drawHead() {
       n.summary?.channel ? h('a.badge', { class: n.summary.channel === 'stable' ? '' : 'warn', href: `#/n/${encodeURIComponent(n.id)}/updates`,
         title: 'Release channel' }, n.summary.channel) : null,
       n.standIn ? h('span.badge.warn', `standing in for ${state.me.standbyFor}`)
-      : n.local ? h('span.badge', 'main node') : h('span.faint', `· ${n.address || ''}`)));
+      : n.local ? h('span.badge', 'main machine') : h('span.faint', `· ${n.address || ''}`)));
 }
 
 // The node's ⋯ menu in its title bar: reboot and shut down.
@@ -293,45 +313,59 @@ function nodeMenu(n) {
     if (!await confirmAction(`${label} ${n.name}`, msg, label)) return;
     try { await nodeApi.post(`/power/${action}`); toast(`${n.name}: ${label.toLowerCase()} started.`); } catch (e) { toast(e.message, true); }
   };
+  const alone = state.nodes.filter((x) => !x.absent).length <= 1;
   return h('div.page-actions', menu([
-    { label: 'Reboot…', icon: 'refresh', onclick: power('Reboot', 'reboot', `Reboot ${n.name} now? Containers with a restart policy come back up after it.`) },
-    { label: 'Shut down…', icon: 'power', danger: true, onclick: power('Shut down', 'poweroff', `Shut ${n.name} down? You'll need physical or hypervisor access to turn it back on.`) },
+    alone && n.local ? { label: 'Add machine', icon: 'plus', onclick: () => addNodeDialog(refreshNodes) } : null,
+    { label: 'Reboot', icon: 'refresh', onclick: power('Reboot', 'reboot', `Reboot ${n.name} now? Containers with a restart policy come back up after it.`) },
+    { label: 'Shut down', icon: 'power', danger: true, onclick: power('Shut down', 'poweroff', `Shut ${n.name} down? You'll need physical or hypervisor access to turn it back on.`) },
   ], `Actions for ${n.name}`));
 }
 
 function parseRoute() {
-  if (/^#\/update\b/.test(location.hash)) return { id: null, update: true };
-  if (/^#\/updates\b/.test(location.hash)) return { id: null, updatesHub: true };
-  const hub = (re, flags = {}) => {
-    const m = location.hash.match(re);
-    if (!m) return null;
-    return { id: null, query: new URLSearchParams(location.hash.split('?')[1] || ''), section: m[1] || '', ...flags };
+  const hash = location.hash;
+  const query = new URLSearchParams(hash.split('?')[1] || '');
+  if (/^#\/update(?:[?/]|$)/.test(hash)) return { id: null, update: true };
+  if (/^#\/updates\b/.test(hash)) return { id: null, updatesHub: true };
+  const hub = (re, flags) => {
+    const m = hash.match(re);
+    return m ? { id: null, query, section: m[1] || '', ...flags } : null;
   };
-  let hubRoute = hub(/^#\/files\b(?:\/([a-z-]+))?/, { filesHub: true })
-    || hub(/^#\/system\b(?:\/([a-z-]+))?/, { systemHub: true })
-    || hub(/^#\/(?:docker|apps)\/install\b()/, { dockerHub: true, install: true })
-    || hub(/^#\/(?:docker|apps)\b(?:\/([a-z-]+))?/, { dockerHub: true });
-  if (hubRoute) return hubRoute;
-  if (/^#\/nodes\b/.test(location.hash)) return { id: null, nodes: true };
-  if (/^#\/settings\b/.test(location.hash)) {
-    const m = location.hash.match(/^#\/settings\/([^?]*)/);
-    return { id: null, settings: true, query: new URLSearchParams(location.hash.split('?')[1] || ''), sub: m ? decodeURIComponent(m[1]) : '' };
+  const r = hub(/^#\/files\b(?:\/([a-z-]+))?/, { filesHub: true })
+    || hub(/^#\/store\b()/, { store: true })
+    || hub(/^#\/apps\b(?:\/([a-z-]+))?/, { dockerHub: true })
+    || hub(/^#\/machines\b()/, { machines: true })
+    || hub(/^#\/system\b(?:\/([a-z-]+))?/, { systemHub: true });
+  if (r) return r;
+  const app = hash.match(/^#\/app\/([^/?]+)\/([^/?]+)/);
+  if (app) return { id: null, appPage: true, node: decodeURIComponent(app[1]), stack: decodeURIComponent(app[2]), query };
+  if (/^#\/settings\b/.test(hash)) {
+    const m = hash.match(/^#\/settings\/([^?]*)/);
+    return { id: null, settings: true, query, sub: m ? decodeURIComponent(m[1]) : '' };
   }
-  const query = new URLSearchParams(location.hash.split('?')[1] || '');
-  const m = location.hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
+  const m = hash.match(/^#\/n\/([^/?]+)\/?([a-z]*)\/?([a-z-]*)/);
   if (!m) return { id: null };
-  const r = { id: decodeURIComponent(m[1]), tab: m[2] || 'overview', sub: m[3] || '', query };
-  const to = ALIASES[`${r.tab}/${r.sub}`] || ALIASES[r.tab];
+  const n = { id: decodeURIComponent(m[1]), tab: m[2] || 'overview', sub: m[3] || '', query };
+  const to = ALIASES[`${n.tab}/${n.sub}`] || ALIASES[n.tab];
   if (to?.startsWith('#/')) {
-    // A page that left the node tabs: keep the node as a filter.
-    query.set('node', r.id);
-    r.moved = `${to}?${query}`;
-    r.away = true;
+    // A page outside the machine page: keep the machine as a filter.
+    query.set('node', n.id);
+    n.moved = `${to}?${query}`;
+    n.away = true;
   } else if (to) {
-    [r.tab, r.sub = ''] = to.split('/');
-    r.moved = `#/n/${m[1]}/${to}${query.size ? `?${query}` : ''}`;
+    [n.tab, n.sub = ''] = to.split('/');
+    n.moved = `#/n/${m[1]}/${to}${query.size ? `?${query}` : ''}`;
   }
-  return r;
+  return n;
+}
+
+// The machine a page should open on when the address doesn't say: the one picked last, else
+// the main node.
+function defaultNode() {
+  let r = null;
+  try { r = localStorage.getItem('hub-node'); } catch {}
+  const list = state.nodes.filter((n) => !n.absent);
+  if (r && (!list.length || list.some((n) => n.id === r))) return r;
+  return (list.find((n) => n.local) || list[0])?.id || 'local';
 }
 
 function stopView() {
@@ -375,19 +409,32 @@ function route() {
     return;
   }
   if (r.systemHub) {
-    state.cleanup = renderSystemHub(main, { nodes: () => state.nodes, menuButton, query: r.query, section: r.section, me: state.me, refreshNodes });
+    // The System hub's sections are tabs on the machine page now.
+    const id = r.query.get('node') || defaultNode();
+    r.query.delete('node');
+    const tab = TABS.some(([t]) => t === r.section) ? r.section : 'general';
+    location.replace(`#/n/${encodeURIComponent(id)}/${tab}${r.query.size ? `?${r.query}` : ''}`);
     return;
   }
-  if (r.nodes) {
+  if (r.machines) {
+    // One machine: its page is the Machines page.
+    const list = state.nodes.filter((n) => !n.absent);
+    if (list.length === 1) { location.replace(`#/n/${encodeURIComponent(list[0].id)}/overview`); return; }
     state.cleanup = renderNodes(main, { nodes: () => state.nodes, refreshNodes, menuButton });
     return;
   }
-  if (r.install) {
+  if (r.store) {
     state.cleanup = renderCatalog(main, { nodes: () => state.nodes, menuButton, query: r.query });
     return;
   }
   if (r.dockerHub) {
     state.cleanup = renderDockerHub(main, { nodes: () => state.nodes, refreshNodes, menuButton, query: r.query, section: r.section, me: state.me });
+    return;
+  }
+  if (r.appPage) {
+    const n = findNode(r.node);
+    if (n.online === false) { clear(main, h('div.page-head', h('div.row', menuButton(), h('h1', r.stack))), h('div.notice.warn', `${n.name} is offline.`)); return; }
+    state.cleanup = renderAppPage(main, { api: api.node(r.node), node: n, getNode: () => findNode(r.node), refreshNodes, stack: r.stack, menuButton });
     return;
   }
   if (r.settings) {
@@ -405,15 +452,11 @@ function route() {
   const tab = TABS.find((t) => t[0] === r.tab) || TABS[0];
   const body = h('div');
   const nodeParam = encodeURIComponent(r.id);
-  // The rest of what the node's tabs used to hold, one shortcut per hub, already on this node.
-  const jump = (href, ic, label) => h('a.btn.small', { href }, icon(ic, 14), label);
+  try { localStorage.setItem('hub-node', r.id); } catch {}
+  const many = state.nodes.filter((x) => !x.absent).length > 1;
   clear(main,
+    many ? h('a.back-link', { href: '#/machines' }, icon('chevron-left', 14), 'Machines') : null,
     h('div.page-head', h('div.row', menuButton(), shell.head = h('div')), nodeMenu(n)),
-    n.absent ? null : h('div.row.node-jump',
-      jump(`#/docker?node=${nodeParam}`, 'box', 'Docker'),
-      jump(`#/files?node=${nodeParam}`, 'folder', 'Files'),
-      jump(`#/system?node=${nodeParam}`, 'cpu', 'System'),
-      jump(`#/system/terminal?node=${nodeParam}`, 'server', 'Terminal')),
     h('div.tabs', { role: 'tablist' }, TABS.map(([id, name]) =>
       h('a.tab', { href: `#/n/${nodeParam}/${id}`, role: 'tab', class: id === tab[0] ? 'active' : '',
         'aria-selected': String(id === tab[0]) }, name))),

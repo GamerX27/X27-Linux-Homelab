@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,8 +26,8 @@ func TestEveryAppRenders(t *testing.T) {
 	}
 	_, dockerErr := exec.LookPath("docker")
 	for _, a := range List() {
-		if _, err := os.Stat(filepath.Join("..", "..", "web", "appicons", a.Icon)); err != nil {
-			t.Errorf("%s: icon %s: %v", a.ID, a.Icon, err)
+		if _, err := os.Stat(IconFile(a.ID)); err != nil {
+			t.Errorf("%s: icon: %v", a.ID, err)
 		}
 		gpus := []string{""}
 		if a.GPU != nil {
@@ -37,14 +38,21 @@ func TestEveryAppRenders(t *testing.T) {
 			}
 		}
 		for _, g := range gpus {
-			r, err := a.Render(Install{Name: a.ID, GPU: g}, 1000, 1000, "Europe/Oslo", testHW)
+			opts := map[string]string{}
+			for _, o := range a.Options {
+				if o.Required {
+					opts[o.ID] = "x27check1"
+				}
+			}
+			r, err := a.Render(Install{Name: a.ID, GPU: g, Options: opts}, 1000, 1000, "Europe/Oslo", testHW)
 			if err != nil {
 				t.Fatalf("%s gpu=%q: %v", a.ID, g, err)
 			}
 			if strings.Contains(r.Compose, "[[") || strings.Contains(r.Compose, "<no value>") {
 				t.Errorf("%s: unrendered template:\n%s", a.ID, r.Compose)
 			}
-			if a.WebPort == "" && a.WebFixed == 0 {
+			// Apps that publish ports have a web page; a background service (a CI runner) doesn't.
+			if a.WebPort == "" && a.WebFixed == 0 && len(r.Ports) > 0 {
 				t.Errorf("%s: no web port", a.ID)
 			}
 			if dockerErr == nil {
@@ -159,7 +167,8 @@ func TestArrStack(t *testing.T) {
 	if !ok {
 		t.Fatal("no arr-stack")
 	}
-	r, err := a.Render(Install{Name: "arr", Options: map[string]string{"data": "/var/mnt/media"}}, 1000, 1000, "UTC", testHW)
+	// Without a VPN: direct ports, no gluetun.
+	r, err := a.Render(Install{Name: "arr", Options: map[string]string{"data": "/var/mnt/media", "vpn": "none"}}, 1000, 1000, "UTC", testHW)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,11 +177,65 @@ func TestArrStack(t *testing.T) {
 			t.Errorf("no %s", svc)
 		}
 	}
+	if strings.Contains(r.Compose, "gluetun") || strings.Contains(r.Compose, "network_mode") {
+		t.Errorf("VPN off still has gluetun:\n%s", r.Compose)
+	}
 	if strings.Count(r.Compose, `"/var/mnt/media:/data"`) != 5 { // init, qbittorrent, sonarr, radarr, bazarr
 		t.Errorf("data folder not shared:\n%s", r.Compose)
 	}
-	if !strings.Contains(r.Notes, "port 8080") {
+	if !strings.Contains(r.Notes, "port 8080") || !strings.Contains(r.Notes, "http://sonarr:8989") {
 		t.Errorf("notes: %s", r.Notes)
+	}
+
+	// AirVPN WireGuard (the default): everything except Seerr goes through gluetun.
+	wg := map[string]string{
+		"data": "/var/mnt/media", "vpn": "airvpn", "vpn_type": "wireguard",
+		"wg_private":   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"wg_preshared": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+		"wg_addresses": "10.2.0.2/32", "vpn_countries": "Norway,Sweden",
+	}
+	r, err = a.Render(Install{Name: "arr", Options: wg}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"container_name: arr_gluetun", "VPN_SERVICE_PROVIDER=airvpn", "VPN_TYPE=wireguard",
+		"WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}", "WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY}",
+		"WIREGUARD_ADDRESSES=10.2.0.2/32", "SERVER_COUNTRIES=Norway,Sweden", "FIREWALL_VPN_INPUT_PORTS=6881",
+		`network_mode: "service:gluetun"`, `"8080:8080"`, `"8989:8989"`, `"7878:7878"`, `"9696:9696"`, `"6767:6767"`,
+		"WIREGUARD_PRIVATE_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+	} {
+		if !strings.Contains(r.Compose+r.Env, want) {
+			t.Errorf("VPN compose/env lacks %q:\n%s\n%s", want, r.Compose, r.Env)
+		}
+	}
+	if strings.Count(r.Compose, `network_mode: "service:gluetun"`) != 6 { // qbit, prowlarr, flaresolverr, sonarr, radarr, bazarr
+		t.Errorf("not all apps use the VPN:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Notes, "localhost:8989") || !strings.Contains(r.Notes, "gluetun:8989") {
+		t.Errorf("VPN notes: %s", r.Notes)
+	}
+	if !strings.Contains(r.Compose, `"5055:5055"`) {
+		t.Errorf("seerr port missing:\n%s", r.Compose)
+	}
+
+	// A VPN provider needs its credentials; "none" doesn't.
+	if _, err := a.Render(Install{Name: "arr", Options: map[string]string{"vpn": "airvpn"}}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Error("AirVPN rendered without keys")
+	}
+	if _, err := a.Render(Install{Name: "arr", Options: map[string]string{"vpn": "none"}}, 1000, 1000, "UTC", testHW); err != nil {
+		t.Errorf("VPN off needs keys: %v", err)
+	}
+
+	// OpenVPN providers use the username and password instead.
+	r, err = a.Render(Install{Name: "arr", Options: map[string]string{
+		"vpn": "nordvpn", "vpn_type": "openvpn", "ovpn_user": "user", "ovpn_pass": "secret123",
+	}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, "OPENVPN_USER=${OPENVPN_USER}") || strings.Contains(r.Compose, "WIREGUARD_PRIVATE_KEY") {
+		t.Errorf("openvpn:\n%s", r.Compose)
 	}
 }
 
@@ -185,23 +248,19 @@ func TestXSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(r.Compose, "git.xlabsx27.com/x27/x-search") || !strings.Contains(r.Compose, "SEARXNG_URL: http://searxng:8080") {
+	if !strings.Contains(r.Compose, "git.xlabsx27.com/x27/x-search") || !strings.Contains(r.Compose, "./searxng:/etc/searxng") {
 		t.Errorf("compose:\n%s", r.Compose)
 	}
 	if !strings.Contains(r.Compose, "SITE_NAME: Home Search") {
 		t.Errorf("site name not rendered:\n%s", r.Compose)
 	}
-	// Only X-Search is published; SearXNG stays inside the stack.
-	if strings.Count(r.Compose, "ports:") != 1 {
-		t.Errorf("searxng should not publish a port:\n%s", r.Compose)
+	// All-in-one image: SearXNG is built in, no separate searxng service.
+	if strings.Contains(r.Compose, "searxng/searxng") || strings.Contains(r.Compose, "SEARXNG_URL") || strings.Count(r.Compose, "ports:") != 1 {
+		t.Errorf("searxng should be the built-in one:\n%s", r.Compose)
 	}
-	s := r.Files["searxng/settings.yml"]
-	if s == "" || !strings.Contains(s, "- json") || strings.Contains(s, "[[") {
-		t.Errorf("settings.yml:\n%s", s)
-	}
-	key := strings.SplitN(strings.SplitN(s, `secret_key: "`, 2)[1], `"`, 2)[0]
-	if !secretRe.MatchString(key) {
-		t.Errorf("secret key %q not generated", key)
+	// The image writes settings.yml itself; the dashboard only makes the folder.
+	if len(r.Files) != 0 || !slices.Contains(r.Dirs, "searxng") {
+		t.Errorf("files %v, dirs %v", r.Files, r.Dirs)
 	}
 }
 
@@ -265,7 +324,7 @@ func TestNextcloud(t *testing.T) {
 	}
 	for _, want := range []string{
 		"docker.io/library/nextcloud:stable", "POSTGRES_HOST: db", "REDIS_HOST: redis",
-		"NEXTCLOUD_ADMIN_USER: admin", "NEXTCLOUD_TRUSTED_DOMAINS: localhost", "TZ: Europe/Oslo",
+		"NEXTCLOUD_ADMIN_USER: admin", `NEXTCLOUD_TRUSTED_DOMAINS: "localhost"`, "TZ: Europe/Oslo",
 		"chown 33:33", "entrypoint: /cron.sh",
 	} {
 		if !strings.Contains(r.Compose, want) {
@@ -274,5 +333,126 @@ func TestNextcloud(t *testing.T) {
 	}
 	if !strings.Contains(r.Notes, admin) {
 		t.Errorf("notes lack the admin password:\n%s", r.Notes)
+	}
+}
+
+func TestForgejo(t *testing.T) {
+	a, ok := Get("forgejo")
+	if !ok {
+		t.Fatal("no forgejo")
+	}
+	r, err := a.Render(Install{Name: "git", Options: map[string]string{"port": "3001", "ssh": "2223"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"forgejo/forgejo:17\n", `"3001:3000"`, `"2223:22"`, `SSH_PORT: "2223"`, `USER_UID: "1000"`, "./data:/data"} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	// Forgejo won't run as root: a root install runs it as UID 1000.
+	r, _ = a.Render(Install{Name: "git"}, 0, 0, "UTC", testHW)
+	if !strings.Contains(r.Compose, `USER_UID: "1000"`) || strings.Contains(r.Compose, `USER_UID: "0"`) {
+		t.Errorf("root install:\n%s", r.Compose)
+	}
+	if _, err := a.Render(Install{Name: "git", Options: map[string]string{"port": "3000", "ssh": "3000"}}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Error("the same port twice was accepted")
+	}
+}
+
+// Forgejo is the newest release, Forgejo LTS the long-term one; otherwise the same app.
+func TestForgejoLTS(t *testing.T) {
+	cur, _ := Get("forgejo")
+	lts, ok := Get("forgejo-lts")
+	if !ok {
+		t.Fatal("no forgejo-lts")
+	}
+	a, _ := cur.Render(Install{Name: "git"}, 1000, 1000, "UTC", testHW)
+	b, err := lts.Render(Install{Name: "git"}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.Compose, "forgejo/forgejo:15\n") || strings.Contains(b.Compose, "forgejo:17") {
+		t.Errorf("LTS image:\n%s", b.Compose)
+	}
+	strip := func(s string) string {
+		var keep []string
+		for _, l := range strings.Split(s, "\n") {
+			if t := strings.TrimSpace(l); !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "image:") {
+				keep = append(keep, l)
+			}
+		}
+		return strings.Join(keep, "\n")
+	}
+	if strip(a.Compose) != strip(b.Compose) {
+		t.Errorf("Forgejo and Forgejo LTS differ in more than the image:\n%s\n---\n%s", a.Compose, b.Compose)
+	}
+}
+
+func TestForgejoRunnerNeedsItsAnswers(t *testing.T) {
+	a, _ := Get("forgejo-runner")
+	if _, err := a.Render(Install{Name: "runner"}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Fatal("rendered without an address, UUID and token")
+	}
+	opts := map[string]string{"url": "https://git.example.com/", "uuid": "204050d1-0802-4f3f-b182-b9d0aa4a6919", "token": "102d094e87ecac4bb2e6457d31efc3824f69fbd1"}
+	r, err := a.Render(Install{Name: "runner", Options: map[string]string{"url": opts["url"], "uuid": opts["uuid"]}}, 1000, 1000, "UTC", testHW)
+	if err == nil {
+		t.Fatal("a required secret was generated")
+	}
+	r, err = a.Render(Install{Name: "runner", Options: opts}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"FORGEJO_URL=https://git.example.com/", "RUNNER_UUID=204050d1", "RUNNER_TOKEN=102d094e"} {
+		if !strings.Contains(r.Env, want) {
+			t.Errorf(".env lacks %q:\n%s", want, r.Env)
+		}
+	}
+	if strings.Contains(r.Compose, "docker.sock") {
+		t.Error("jobs must not get the host's Docker")
+	}
+	if _, saved := r.Answers["token"]; saved {
+		t.Error("the token is kept in the record, not only in .env")
+	}
+	// A store update renders again from the record and .env: the token comes back.
+	got := a.Recover("runner", 1000, 1000, "UTC", testHW, "", r.Compose, r.Env)
+	if got["token"] != opts["token"] || got["uuid"] != opts["uuid"] {
+		t.Errorf("recovered %v", got)
+	}
+}
+
+func TestStoreFormat(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "apps"), 0o755)
+	os.WriteFile(filepath.Join(dir, "store.json"), []byte(`{"format": 99}`), 0o644)
+	if _, err := Check(dir); err == nil || !strings.Contains(err.Error(), "format 99") {
+		t.Errorf("a newer format was accepted: %v", err)
+	}
+	if _, err := Check(t.TempDir()); err == nil {
+		t.Error("a folder without store.json was accepted")
+	}
+}
+
+func TestUseSwapsTheStore(t *testing.T) {
+	before := Current()
+	defer Use(before.Dir, before.From)
+	dir := t.TempDir()
+	app := filepath.Join(dir, "apps", "hello")
+	os.MkdirAll(app, 0o755)
+	os.WriteFile(filepath.Join(dir, "store.json"), []byte(`{"format": 1}`), 0o644)
+	os.WriteFile(filepath.Join(app, "app.json"), []byte(`{"name":"Hello","description":"Hi","options":[{"id":"port","label":"Web port","kind":"port","default":"8000"}],"webPort":"port"}`), 0o644)
+	os.WriteFile(filepath.Join(app, "compose.yml"), []byte("services:\n  hello:\n    image: nginx\n    ports: [\"[[.Opt.port]]:80\"]\n"), 0o644)
+	if err := Use(dir, "download"); err == nil {
+		t.Fatal("an app without icon.svg was accepted")
+	}
+	os.WriteFile(filepath.Join(app, "icon.svg"), []byte("<svg/>"), 0o644)
+	if err := Use(dir, "download"); err != nil {
+		t.Fatal(err)
+	}
+	if len(List()) != 1 || Current().From != "download" || IconFile("hello") != filepath.Join(app, "icon.svg") {
+		t.Errorf("not swapped: %d apps, %+v", len(List()), Current())
+	}
+	if _, ok := Get("jellyfin"); ok {
+		t.Error("the old store is still in use")
 	}
 }

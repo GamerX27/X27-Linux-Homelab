@@ -6,10 +6,10 @@ const shellName = (p) => p.split('/').pop();
 // Regular users (UID 1000+): groups, login shell, password, lock. wheel is what the
 // dashboard login needs; docker is what running docker without sudo needs.
 export function renderUsers(el, { api, node }) {
-  const content = h('div.card-slot', h('div.card.empty', 'Loading…'));
+  const content = h('div.card-slot', h('div.card.empty', 'Loading'));
   // The boot services that set every regular user's groups and shell.
   const boot = featureCards(api, node, { services: ['docker-group', 'fish-default-shell'], title: 'At every boot',
-    intro: 'Services that set things for all regular users when the node starts. Changes made in the table above stay either way.' });
+    intro: 'Services that set things for all regular users when the machine starts. Changes made in the table above stay either way.' });
   clear(el, h('div.stack', content, boot));
 
   async function load() {
@@ -111,18 +111,18 @@ export function renderUsers(el, { api, node }) {
         h('td', groupSwitch(u, 'docker', me)),
         h('td', shell),
         h('td.actions', menu([
-          { label: 'Set password…', onclick: () => passwordDialog(u) },
+          { label: 'Set password', onclick: () => passwordDialog(u) },
           { label: u.locked ? 'Unlock' : 'Lock (no logins)', hidden: self, onclick: async () => {
             if (!u.locked && !await confirmAction(`Lock ${u.name}`, `${u.name} can't log in with a password anymore (SSH keys may still work). Unlock to undo.`, 'Lock')) return;
             try { await act(u.name, 'lock', { lock: !u.locked }, u.locked ? `${u.name} unlocked.` : `${u.name} locked.`); } catch (e) { toast(e.message, true); }
             load();
           } },
-          { label: 'Delete…', danger: true, hidden: self, onclick: () => deleteDialog(u) },
+          { label: 'Delete', danger: true, hidden: self, onclick: () => deleteDialog(u) },
         ], `Actions for ${u.name}`)));
     });
     clear(content, card({
       title: 'Users',
-      actions: h('button.btn.primary', { onclick: () => addDialog(shells) }, 'Add user…'),
+      actions: h('button.btn.primary', { onclick: () => addDialog(shells) }, 'Add user'),
       intro: [`Regular users on ${node.name}. `, h('strong', 'wheel'), ' can use sudo and log in here; ',
         h('strong', 'docker'), ' can run docker without sudo.'],
     }, table(['User', 'UID', 'wheel', 'docker', 'Shell', ''], rows, 'No regular users.')));

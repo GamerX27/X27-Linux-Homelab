@@ -15,6 +15,13 @@ modules:
     src: /out/dashboard
     dest: /usr/bin/dashboard
 
+  # The App store as it was at build time: used until the dashboard has downloaded a newer
+  # one (it checks every 6 hours), and when downloads fail. The store updates apart from the
+  # OS, so a store change doesn't need a new image (store/ isn't a build trigger).
+  - type: containerfile
+    snippets:
+      - COPY store /usr/share/x27/store
+
   # Podman out, Docker CE (download.docker.com) in. bootc hard-Requires podman, so a dnf
   # remove would take bootc with it; rpm -e --nodeps drops only podman. That breaks
   # bootc upgrade/switch (its image store runs podman), so updates go through rpm-ostree,

@@ -1,0 +1,33 @@
+{
+  "name": "Forgejo Runner",
+  "category": "Development",
+  "description": "Runs Forgejo Actions (CI) jobs for a Forgejo server (Forgejo or Forgejo LTS), on this machine or anywhere else. Jobs run in their own Docker, apart from your apps.",
+  "website": "https://forgejo.org/docs/latest/admin/actions/runner-installation/",
+  "options": [
+    {
+      "id": "url",
+      "label": "Forgejo address",
+      "kind": "text",
+      "required": true,
+      "help": "The address you open Forgejo on, like http://192.168.1.20:3000/ or https://git.example.com/."
+    },
+    {
+      "id": "uuid",
+      "label": "Runner UUID",
+      "kind": "text",
+      "required": true,
+      "help": "In Forgejo: Site administration → Actions → Runners → Create new runner. Copy the UUID it shows."
+    },
+    {
+      "id": "token",
+      "label": "Runner token",
+      "kind": "secret",
+      "required": true,
+      "help": "Shown next to the UUID, once. Kept in the app's .env."
+    }
+  ],
+  "dirs": [
+    "data"
+  ],
+  "notes": "The runner connects to [[.Opt.url]] and shows as online under Actions → Runners in Forgejo within a minute.\n\nWorkflows pick it with runs-on: docker (or ubuntu-latest). Both run jobs in a node:lts container. To add or change labels, edit RUNNER_LABELS in the app's .env and restart the app. Its settings (how many jobs at once and more) are in data/config.yml.\n\nA runner for one repository or organisation only: create it under that repository's or organisation's Settings → Actions → Runners instead."
+}

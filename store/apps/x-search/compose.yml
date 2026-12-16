@@ -1,0 +1,20 @@
+services:
+  # All-in-one: SearXNG runs inside this container on 127.0.0.1:8888, so only
+  # X-Search's page is published.
+  x-search:
+    image: git.xlabsx27.com/x27/x-search:latest
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:8080"
+    environment:
+      SITE_NAME: [[.Opt.name]]
+    volumes:
+      # SearXNG's settings.yml: written on first start from X-Search's defaults,
+      # with a random secret key. Never overwritten after that.
+      - ./searxng:/etc/searxng
+      - cache:/var/cache/searxng
+    mem_limit: 1g
+
+volumes:
+  cache:

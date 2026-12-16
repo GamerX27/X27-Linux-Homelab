@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -71,16 +72,55 @@ type Stack struct {
 	App        string   `json:"app,omitempty"`    // the catalog app it was installed from (AppFile)
 }
 
-// AppFile in a stack folder names the catalog app it was installed from (internal/catalog).
+// AppFile in a stack folder says which catalog app (internal/catalog) it was installed from,
+// as an AppRecord in JSON. Installs from before store updates were tracked have a one-line
+// file with only the app's ID.
 const AppFile = ".x27-app"
 
-func appOf(dir string) string {
+// AppRecord is what a stack keeps about the store app it came from, so a newer store
+// template can be rendered again with the same answers (see internal/storesync).
+type AppRecord struct {
+	App      string            `json:"app"`
+	Answers  map[string]string `json:"answers,omitempty"`  // option values, no secrets (those are in .env)
+	GPU      string            `json:"gpu,omitempty"`      // the hardware.GPU ID it was rendered for
+	Catalog  string            `json:"catalog,omitempty"`  // catalog.App.Hash of the template it came from
+	Rendered string            `json:"rendered,omitempty"` // catalog.Sum of the compose.yml the store wrote
+	Kept     string            `json:"kept,omitempty"`     // a template hash the user chose to keep their own file over
+	Updated  int64             `json:"updated,omitempty"`  // when the store last updated it (Unix)
+	Backup   string            `json:"backup,omitempty"`   // the folder with the files from before that update
+	Legacy   bool              `json:"legacy,omitempty"`   // its answers were worked out from its files, not saved at install
+}
+
+// ReadAppRecord reads a stack folder's AppFile; ok is false when there's none.
+func ReadAppRecord(dir string) (AppRecord, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, AppFile))
 	if err != nil {
-		return ""
+		return AppRecord{}, false
 	}
-	first, _, _ := strings.Cut(string(b), "\n")
-	return strings.TrimSpace(first)
+	var r AppRecord
+	if t := strings.TrimSpace(string(b)); strings.HasPrefix(t, "{") {
+		if json.Unmarshal(b, &r) != nil {
+			return AppRecord{}, false
+		}
+	} else {
+		first, _, _ := strings.Cut(t, "\n")
+		r.App = strings.TrimSpace(first)
+	}
+	return r, r.App != ""
+}
+
+// WriteAppRecord saves a stack folder's AppFile, owned by the stack's owner.
+func WriteAppRecord(o Owner, dir string, r AppRecord) error {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeOwned(o, filepath.Join(dir, AppFile), append(b, '\n'), 0o644)
+}
+
+func appOf(dir string) string {
+	r, _ := ReadAppRecord(dir)
+	return r.App
 }
 
 // MovedFile marks a stack folder that was moved to another node: its first line is that node.
@@ -325,8 +365,8 @@ func SeedStack(o Owner, name, app string, dirs []string, files map[string]string
 			return err
 		}
 	}
-	if app != "" {
-		return writeOwned(o, filepath.Join(dir, AppFile), []byte(app+"\n"), 0o644)
+	if _, have := ReadAppRecord(dir); app != "" && !have {
+		return WriteAppRecord(o, dir, AppRecord{App: app})
 	}
 	return nil
 }

@@ -120,19 +120,19 @@ export function renderRollout(el, { menuButton, refreshNodes, hold }) {
       if (lostSince) { sub.textContent = ''; clear(body); return; }
       sub.textContent = 'No update running';
       clear(body, h('div.card.empty', h('p', { style: { margin: '0 0 12px' } }, 'No OS update is running.'),
-        h('a.btn', { href: '#/' }, 'Go to all nodes')));
+        h('a.btn', { href: '#/' }, 'Go to all machines')));
       return;
     }
     const [cls, label] = STATE[job.state] || ['idle', job.state];
     const ns = job.nodes || [];
     const count = (s) => ns.filter((n) => n.step === s).length;
-    sub.textContent = `${ns.length} node${ns.length === 1 ? '' : 's'} · started by ${job.user || 'someone'} · `
+    sub.textContent = `${ns.length} machine${ns.length === 1 ? '' : 's'} · started by ${job.user || 'someone'} · `
       + (job.finishedAt ? `took ${span(job.finishedAt - job.startedAt)}` : `running for ${since(job.startedAt)}`);
 
     const actions = [];
     if (job.state === 'running') {
       const stopBtn = h('button.btn', { disabled: job.stopRequested, onclick: () => busy(stopBtn, () => api.post('/api/rollout/stop')).then(load) },
-        job.stopRequested ? 'Stopping after this node…' : 'Stop after current node');
+        job.stopRequested ? 'Stopping after this machine' : 'Stop after current machine');
       actions.push(stopBtn);
     }
     if (job.state === 'stopped' && count('staged')) {
@@ -154,8 +154,8 @@ export function renderRollout(el, { menuButton, refreshNodes, hold }) {
     const updated = count('done'), failed = count('failed'), current = count('uptodate');
     const summary = job.state === 'running'
       ? (ns.some((n) => n.step === 'staging' || n.step === 'waiting')
-        ? 'Every node downloads the new image at the same time. Then they reboot one at a time, and the main node goes last.'
-        : 'Rebooting one node at a time. Each one has to come back on the new image before the next one goes.')
+        ? 'Every machine downloads the new image at the same time. Then they reboot one at a time, and the main machine goes last.'
+        : 'Rebooting one machine at a time. Each one has to come back on the new image before the next one goes.')
       : [updated && `${updated} of ${ns.length} updated and verified`, current && `${current} already up to date`,
         failed && `${failed} failed`, count('staged') && `${count('staged')} downloaded, not rebooted`].filter(Boolean).join(' · ');
 
@@ -218,10 +218,10 @@ export function renderRollout(el, { menuButton, refreshNodes, hold }) {
     clear(banner, h('div.card.reconnect',
       h('span.spinner', { 'aria-hidden': 'true' }),
       h('div',
-        h('strong', main && down ? `${main.name} is rebooting into the update` : 'Lost the connection to the main node'),
+        h('strong', main && down ? `${main.name} is rebooting into the update` : 'Lost the connection to the main machine'),
         h('div.muted',
           standInHost ? `${standInHost} holds the virtual IP and answers here meanwhile. ` : '',
-          `Reconnecting… ${since(lostSince / 1000)}. This page carries on by itself when the main node is back.`))));
+          `Reconnecting (${since(lostSince / 1000)}). This page carries on by itself when the main machine is back.`))));
   }
 
   // Keep the "running for" and reconnect timers moving between polls.

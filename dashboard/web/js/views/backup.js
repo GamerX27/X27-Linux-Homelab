@@ -12,13 +12,13 @@ export async function backupNow(api, apps, stopsSome = true, btn, here = false) 
     `${apps.length ? apps.join(', ') : 'The selected apps'} ${apps.length === 1 ? 'is' : 'are'} stopped while the folder is packed, then started again.`, 'Back up', false)) return null;
   const run = () => api.post('/docker/backups/run', { apps });
   const r = btn ? await busy(btn, run, '') : await run().catch((e) => { toast(e.message, true); });
-  if (r?.job) toast(here ? 'Backup started.' : 'Backup started. Progress shows under Docker → Backups.');
+  if (r?.job) toast(here ? 'Backup started.' : 'Backup started. Progress shows under Apps → Backups.');
   return r?.job || null;
 }
 
 // The running or last backup or import's output, refreshed while it runs.
 async function showBackupLog(api, title = 'Backup log') {
-  const pre = h('pre.output.tall', 'Loading…');
+  const pre = h('pre.output.tall', 'Loading');
   let t, open = true;
   const tick = async () => {
     let running = false;
@@ -54,8 +54,8 @@ function jobStatus(api, j) {
   const logBtn = j ? h('button.btn.small.ghost', { onclick: () => showBackupLog(api, imp ? 'Import log' : 'Backup log') }, 'Log') : null;
   if (jobRunning(j)) {
     const total = j.done + j.failed + (j.current ? 1 : 0) + (j.pending?.length || 0);
-    const text = imp ? `Importing${j.current ? ` ${j.current}` : ''} · ${IMPORT_PHASE[j.phase] || 'working'}…`
-      : `Backing up ${j.current || ''} · ${BACKUP_PHASE[j.phase] || 'working'}…${total > 1 ? ` (${j.done + j.failed + 1} of ${total})` : ''}`;
+    const text = imp ? `Importing${j.current ? ` ${j.current}` : ''} · ${IMPORT_PHASE[j.phase] || 'working'}`
+      : `Backing up ${j.current || ''} · ${BACKUP_PHASE[j.phase] || 'working'}${total > 1 ? ` (${j.done + j.failed + 1} of ${total})` : ''}`;
     return h('div.update-strip.running', { role: 'status' },
       h('span.status.warn.job-status', h('span.spinner.small', { 'aria-hidden': 'true' }), text),
       h('span.spacer'), logBtn);
@@ -101,7 +101,7 @@ export function renderBackups(el, { api, node, tools }) {
   const bk = {}; // the form, built once so polling doesn't wipe edits
   let data = null;
   const body = h('div.stack');
-  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter…', 'aria-label': 'Filter', oninput: () => draw() });
+  const filter = h('input.filter-input', { type: 'search', placeholder: 'Filter', 'aria-label': 'Filter', oninput: () => draw() });
   const refreshBtn = h('button.btn', { onclick: () => w.load(), title: 'Refresh', 'aria-label': 'Refresh' }, icon('refresh', 15));
   if (tools) { clear(tools, filter, refreshBtn); clear(el, body); }
   else clear(el, h('div.stack', h('div.row', h('span.spacer'), filter, refreshBtn), body));
@@ -209,7 +209,7 @@ export function renderBackups(el, { api, node, tools }) {
 // ---- Export & import: every app's config and the server's own settings in one file ------
 
 const PARTS = [
-  ['dashboard', 'Dashboard settings', 'Port, the backup schedule, paired nodes and API tokens.'],
+  ['dashboard', 'Dashboard settings', 'Port, the backup schedule, paired machines and API tokens.'],
   ['shares', 'Network shares', 'NFS and SMB mounts, with their SMB passwords.'],
   ['updates', 'Updates & Gotify', 'The automatic update schedule, Gotify server and token, and which services are on.'],
   ['network', 'Network & host', 'Hostname, time zone, NTP, and each connection\'s IPv4 address and DNS.'],
@@ -228,7 +228,7 @@ export function renderExport(el, { api, node }) {
     if (job?.kind === 'import' && !jobRunning(job)) {
       if (job.waiting) {
         status.append(h('div.notice.warn.card-section', 'A network change is waiting: keep it on the ',
-          h('a', { href: `#/system/network?node=${encodeURIComponent(node.id)}` }, 'Network'), ' within 2 minutes, or it\'s undone.'));
+          h('a', { href: `#/n/${encodeURIComponent(node.id)}/network` }, 'Network'), ' within 2 minutes, or it\'s undone.'));
       }
       if (job.port) {
         const url = `${location.protocol}//${location.hostname}:${job.port}/`;
@@ -242,7 +242,7 @@ export function renderExport(el, { api, node }) {
     const box = h('input', { type: 'checkbox', checked: true });
     return { id, box, el: h('label.check-row', box, h('span', h('strong', label), h('span.faint', ` · ${hint}`))) };
   });
-  const dataList = h('div.stack.tight', h('p.faint', 'Loading…'));
+  const dataList = h('div.stack.tight', h('p.faint', 'Loading'));
   const stop = h('input', { type: 'checkbox', checked: true });
   const stopRow = h('label.check-row.hidden', stop, h('span', 'Stop running apps while their data is copied, then start them again'));
   const total = h('p.faint.card-section');
@@ -283,7 +283,7 @@ export function renderExport(el, { api, node }) {
   subhead('App data'),
   h('p.faint.hint', 'Tick apps to include their whole folder (databases, bind-mounted config). Named volumes aren\'t included.'),
   dataList, total, stopRow,
-  h('div.notice.warn.card-section', 'The file holds secrets: the apps\' .env files, SMB passwords, the Gotify token and the paired nodes\' tokens. Keep it somewhere safe.'),
+  h('div.notice.warn.card-section', 'The file holds secrets: the apps\' .env files, SMB passwords, the Gotify token and the paired machines\' tokens. Keep it somewhere safe.'),
   h('div.row.card-section', download)));
 
   // ---- Import
@@ -301,7 +301,7 @@ export function renderExport(el, { api, node }) {
     xhr.setRequestHeader('X-CSRF-Token', csrfToken());
     xhr.setRequestHeader('Content-Type', 'application/gzip');
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) progress.textContent = `Uploading ${Math.round(e.loaded / e.total * 100)}% of ${bytes(e.total)}…`;
+      if (e.lengthComputable) progress.textContent = `Uploading ${Math.round(e.loaded / e.total * 100)}% of ${bytes(e.total)}`;
     };
     const done = () => { upload.disabled = false; upload.classList.remove('busy'); };
     xhr.onerror = () => { done(); progress.textContent = ''; toast('The upload failed.', true); };
@@ -335,7 +335,7 @@ export function renderExport(el, { api, node }) {
     replace.addEventListener('change', syncApps);
     syncApps();
     const netWarn = h('div.notice.warn.hidden.card-section',
-      'The hostname, time zone and IPv4 settings are changed to the exported ones. An IPv4 change is undone after 2 minutes unless you keep it on System → Network, so a wrong address can\'t lock you out.');
+      'The hostname, time zone and IPv4 settings are changed to the exported ones. An IPv4 change is undone after 2 minutes unless you keep it on the machine\'s Network tab, so a wrong address can\'t lock you out.');
     const parts = PARTS.filter(([id]) => pv.parts.includes(id)).map(([id, label]) => {
       const box = h('input', { type: 'checkbox', checked: id !== 'network' });
       if (id === 'network') box.addEventListener('change', () => netWarn.classList.toggle('hidden', !box.checked));

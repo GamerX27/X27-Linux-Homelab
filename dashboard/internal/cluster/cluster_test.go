@@ -62,6 +62,38 @@ func TestStateUpdateAndCopies(t *testing.T) {
 	}
 }
 
+func TestRemoveNode(t *testing.T) {
+	tempState(t)
+	Update(func(s *State) error {
+		s.VIP = VIPConfig{Enabled: true, Address: "10.0.0.5", Prefix: 24, Password: "vrrp",
+			Members: Priorities([]Member{{NodeID: LocalID}, {NodeID: "a"}, {NodeID: "b"}})}
+		s.Shares = []Share{
+			{Mount: storage.Mount{Name: "every", Type: "nfs"}},
+			{Mount: storage.Mount{Name: "some", Type: "nfs"}, Nodes: []string{"a", "b"}},
+			{Mount: storage.Mount{Name: "only", Type: "nfs"}, Nodes: []string{"a"}},
+		}
+		return nil
+	})
+	s, err := RemoveNode("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.VIP.Enabled || len(s.VIP.Members) != 2 || s.VIP.Members[0].NodeID != LocalID || s.VIP.Members[1].NodeID != "b" || s.VIP.Members[1].Priority != 140 {
+		t.Fatalf("vip after removing a: %+v", s.VIP)
+	}
+	if len(s.Shares) != 2 || s.Shares[0].Name != "every" || len(s.Shares[0].Nodes) != 0 || len(s.Shares[1].Nodes) != 1 || s.Shares[1].Nodes[0] != "b" {
+		t.Fatalf("shares after removing a: %+v", s.Shares)
+	}
+	// One member left: the virtual IP can't run anymore and is turned off.
+	s, err = RemoveNode("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.VIP.Enabled || len(s.VIP.Members) != 1 || s.VIP.Members[0].NodeID != LocalID {
+		t.Fatalf("vip after removing b: %+v", s.VIP)
+	}
+}
+
 func TestSelf(t *testing.T) {
 	for _, c := range []struct{ self, id, want string }{
 		{LocalID, "a", "a"}, {"", LocalID, LocalID}, {"a", "a", LocalID}, {"a", LocalID, MainPeer}, {"a", "b", "b"},

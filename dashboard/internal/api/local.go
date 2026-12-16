@@ -3,10 +3,14 @@
 package api
 
 import (
+	"path/filepath"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/storefetch"
 	"io"
 	"log"
 	"mime"
@@ -127,6 +131,7 @@ type Local struct {
 	docker    *docker.Client
 	updater   *docker.Updater
 	stackJobs *docker.StackJobs
+	storeGet  *storefetch.Fetcher // keeps the App store up to date (store.go)
 	backups   *backup.Manager
 	files     files.Runner
 	fileJobs  *files.Jobs
@@ -158,6 +163,8 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 		sampler: system.NewSampler(), checker: osupdate.NewChecker(), docker: d, updater: docker.NewUpdater(d),
 		stackJobs: docker.NewStackJobs(d), backups: backup.New(d), files: files.Runner{Dev: dev}}
 	l.fileJobs = files.NewJobs(l.files)
+	l.storeGet = storefetch.New(filepath.Join(config.StateDir, "store"))
+	l.storeGet.Start()
 	l.fileJobs.OnDone = func(user string, j files.Job) {
 		what := "files " + j.Kind + " " + j.Name
 		e := activity.Entry{User: user, Action: what, OK: j.Phase != "failed", Error: j.Error}
@@ -200,6 +207,7 @@ func NewLocal(version string, dev bool, up *websocket.Upgrader) *Local {
 			time.Sleep(12 * time.Hour)
 		}
 	}()
+	l.startStoreSweep()
 	return l
 }
 
@@ -374,7 +382,7 @@ func (l *Local) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, l.osStatus(true))
 	})
 	mux.HandleFunc("POST /os/check", func(w http.ResponseWriter, r *http.Request) {
-		result(w, r, "check for OS update", "Checking…", l.checker.CheckAsync())
+		result(w, r, "check for OS update", "Checking", l.checker.CheckAsync())
 	})
 	mux.HandleFunc("POST /os/update", func(w http.ResponseWriter, r *http.Request) {
 		result(w, r, "start OS update", "Update started. The node reboots if an update is installed.", l.osAction(osupdate.Update))
@@ -383,7 +391,7 @@ func (l *Local) Handler() http.Handler {
 		result(w, r, "stage OS update", "Downloading the update.", l.osAction(osupdate.Stage))
 	})
 	mux.HandleFunc("POST /os/apply", func(w http.ResponseWriter, r *http.Request) {
-		result(w, r, "reboot into OS update", "Rebooting into the update…", l.osAction(osupdate.Apply))
+		result(w, r, "reboot into OS update", "Rebooting into the update", l.osAction(osupdate.Apply))
 	})
 	mux.HandleFunc("POST /os/cancel", func(w http.ResponseWriter, r *http.Request) {
 		result(w, r, "cancel OS update", "Update cancelled.", l.osAction(osupdate.Cancel))
@@ -394,11 +402,11 @@ func (l *Local) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"text": text, "offset": next})
 	})
 	mux.HandleFunc("POST /os/rollback", func(w http.ResponseWriter, r *http.Request) {
-		result(w, r, "roll back OS", "Rolled back. Rebooting…", osupdate.Rollback())
+		result(w, r, "roll back OS", "Rolled back. Rebooting", osupdate.Rollback())
 	})
 	mux.HandleFunc("POST /power/{action}", func(w http.ResponseWriter, r *http.Request) {
 		a := r.PathValue("action")
-		result(w, r, "power "+a, "Going down…", system.Power(a))
+		result(w, r, "power "+a, "Going down", system.Power(a))
 	})
 
 	// Docker
@@ -512,7 +520,8 @@ func (l *Local) Handler() http.Handler {
 		}
 		cs, err := l.docker.Containers()
 		stacks := docker.ListStacks(o, cs)
-		ok(w, map[string]any{"root": o.Root(), "stacks": stacks, "jobs": l.stackJobs.List()}, err)
+		ok(w, map[string]any{"root": o.Root(), "stacks": stacks, "jobs": l.stackJobs.List(),
+			"store": l.storeStatus(o, stacks)}, err)
 	})
 	// The running or last background action on a stack, with its output.
 	mux.HandleFunc("GET /docker/stacks/{name}/log", func(w http.ResponseWriter, r *http.Request) {
@@ -584,6 +593,7 @@ func (l *Local) Handler() http.Handler {
 		saveStack(w, r, "", true)
 	})
 	l.catalogRoutes(mux)
+	l.storeRoutes(mux)
 	mux.HandleFunc("POST /docker/stacks/{name}", func(w http.ResponseWriter, r *http.Request) {
 		saveStack(w, r, r.PathValue("name"), false)
 	})
@@ -644,7 +654,7 @@ func (l *Local) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /docker/updates/check", func(w http.ResponseWriter, r *http.Request) {
 		go l.updater.Check()
-		result(w, r, "check container updates", "Checking…", nil)
+		result(w, r, "check container updates", "Checking", nil)
 	})
 	mux.HandleFunc("POST /docker/updates/apply", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Image string }

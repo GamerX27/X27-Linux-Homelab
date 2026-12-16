@@ -7,7 +7,7 @@ export function renderOverview(el, { api, node }) {
   const hist = { cpu: [], mem: [] };
   let timer, stopped = false;
   const err = h('div.notice.warn.hidden');
-  const content = h('div.stack', h('div.card.empty', 'Loading…'));
+  const content = h('div.stack', h('div.card.empty', 'Loading'));
   clear(el, h('div.stack', err, content));
 
   // A tile; with href it's a link to the tab with more about it.

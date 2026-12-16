@@ -195,10 +195,8 @@ func (u *Updater) start(kind, target string, fn func() error) (UpdateJob, error)
 	j := *u.job
 	u.mu.Unlock()
 	go func() {
-		defer u.applying.Unlock()
 		err := fn()
 		u.mu.Lock()
-		defer u.mu.Unlock()
 		j := u.job
 		j.FinishedAt, j.Current, j.Pending = time.Now().Unix(), "", nil
 		switch {
@@ -210,6 +208,10 @@ func (u *Updater) start(kind, target string, fn func() error) (UpdateJob, error)
 		default:
 			j.Phase = "done"
 		}
+		// Release the run lock before the job is visible as finished, so a caller that
+		// starts the next update as soon as it sees this one end isn't refused.
+		u.applying.Unlock()
+		u.mu.Unlock()
 		log.Printf("container update (%s %s): %s, %d updated, %d failed", kind, target, j.Phase, j.Updated, j.Failed)
 	}()
 	return j, nil

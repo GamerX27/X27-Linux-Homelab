@@ -1,4 +1,4 @@
-import { h, clear, segmented, menuOpen, modalOpen } from '../ui.js';
+import { h, clear, icon, segmented, menuOpen, modalOpen } from '../ui.js';
 import * as api from '../api.js';
 
 // One hub layout for every page that works on a single node: a page head, a row of section
@@ -7,7 +7,9 @@ import * as api from '../api.js';
 // context a tab gives them. The chosen node is remembered once for the whole browser, so every
 // hub opens on the same node; the ?node= in the address always wins.
 // base: '#/files'; sections: [[id, label, render], …]; the first is the default section.
-export function renderNodeHub(el, { base, title, sub, sections, nodes, menuButton, section, me, refreshNodes, headActions }) {
+// suffixFirst: the first section has its own suffix too (when the base is another page).
+// back: [href, label] for a link above the title.
+export function renderNodeHub(el, { base, title, sub, sections, nodes, menuButton, section, me, refreshNodes, headActions, suffixFirst, back }) {
   const secId = sections.some(([id]) => id === section) ? section : sections[0][0];
   const remembered = () => { try { return localStorage.getItem('hub-node'); } catch { return null; } };
   let innerCleanup = null;
@@ -21,7 +23,7 @@ export function renderNodeHub(el, { base, title, sub, sections, nodes, menuButto
   // A section's address: the first section is the hub itself, the others get a suffix. extra
   // carries the section's own query ('&path=…'), already without its leading '?'.
   const sectionURL = (id, nodeId, extra = '') =>
-    `${base}${id === sections[0][0] ? '' : `/${id}`}?node=${encodeURIComponent(nodeId)}${extra}`;
+    `${base}${id === sections[0][0] && !suffixFirst ? '' : `/${id}`}?node=${encodeURIComponent(nodeId)}${extra}`;
 
   // Which node the page shows: the address, then the remembered one, then the local node. The
   // node list may still be loading when the page opens (it arrives after the first render), so
@@ -49,13 +51,15 @@ export function renderNodeHub(el, { base, title, sub, sections, nodes, menuButto
       location.hash = sectionURL(secId, id);
     };
     const tools = h('div.group-tools');
-    const nodeSel = h('select', { 'aria-label': 'Node', style: { width: 'auto' }, onchange: () => go(nodeSel.value) },
+    const nodeSel = h('select', { 'aria-label': 'Machine', style: { width: 'auto' }, onchange: () => go(nodeSel.value) },
       list.length ? list.map((n) => h('option', { value: n.id }, n.name))
         : [h('option', { value: nodeId }, nodeId === 'local' ? me?.hostname || nodeId : nodeId)]);
     nodeSel.value = nodeId;
+    // With one machine there's nothing to pick.
+    if (list.length <= 1) nodeSel.classList.add('hidden');
     const body = h('div');
     clear(el,
-      h('div.page-head', h('div.row', menuButton(), h('div', h('h1', title), h('div.sub', sub))), headActions || null),
+      h('div.page-head', h('div.row', menuButton(), h('div', back ? h('a.back-link', { href: back[0] }, icon('chevron-left', 14), back[1]) : null, h('h1', title), h('div.sub', sub))), headActions || null),
       h('div.stack',
         h('div.row.hub-row',
           segmented(sections.map(([id, label]) => [id, label]), secId, (id) => { location.hash = sectionURL(id, nodeId); }),

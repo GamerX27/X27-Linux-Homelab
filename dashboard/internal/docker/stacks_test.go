@@ -198,11 +198,15 @@ func TestUpdateJob(t *testing.T) {
 	}
 
 	// A failed step fails the job; an error fails it with that error.
-	u.start("all", "", func() error { u.setJob(func(j *UpdateJob) { j.Updated, j.Failed = 2, 1 }); return nil })
+	if _, err := u.start("all", "", func() error { u.setJob(func(j *UpdateJob) { j.Updated, j.Failed = 2, 1 }); return nil }); err != nil {
+		t.Fatalf("start: %v", err)
+	}
 	if f := waitJob(t, u); f.Phase != "failed" || f.Error != "1 of 3 failed" {
 		t.Fatalf("failed: %+v", f)
 	}
-	u.start("all", "", func() error { return errors.New("registry down") })
+	if _, err := u.start("all", "", func() error { return errors.New("registry down") }); err != nil {
+		t.Fatalf("start: %v", err)
+	}
 	if f := waitJob(t, u); f.Phase != "failed" || f.Error != "registry down" || !strings.Contains(u.Log(), "registry down") {
 		t.Fatalf("error: %+v %q", f, u.Log())
 	}

@@ -371,7 +371,7 @@ func (m *Manager) stage(n *Node) {
 			m.setStep(n, StepStaged, "Its image is downloaded already; waiting for its turn")
 			return
 		}
-		m.setStep(n, StepStaging, "Starting…")
+		m.setStep(n, StepStaging, "Starting")
 		if err := m.nodes.Stage(n.ID); err != nil {
 			m.fail(n, "Couldn't start the update: "+err.Error())
 			return
@@ -384,7 +384,7 @@ func (m *Manager) stage(n *Node) {
 		st, err := m.nodes.Status(n.ID)
 		switch {
 		case err != nil:
-			m.setStep(n, StepStaging, "Not reachable, retrying…")
+			m.setStep(n, StepStaging, "Not reachable, retrying")
 		case st.Job == nil || st.Job.ID == n.PrevJob:
 			if time.Since(start) > m.StartTimeout && !st.Updating {
 				m.fail(n, "The update didn't start on the node.")
@@ -424,7 +424,7 @@ func (m *Manager) stage(n *Node) {
 				m.fail(n, orDefault(jb.Error, "The update was cancelled."))
 				return
 			default:
-				m.setStep(n, StepStaging, orDefault(st.Progress, "Downloading…"))
+				m.setStep(n, StepStaging, orDefault(st.Progress, "Downloading"))
 			}
 		}
 		if time.Since(start) > m.StageTimeout {
@@ -442,7 +442,7 @@ func (m *Manager) reboot(n *Node) bool {
 		return false
 	}
 	m.update(func(*Job) { n.BootBefore, n.WentDown = st.BootID, false })
-	m.setStep(n, StepRebooting, "Rebooting…")
+	m.setStep(n, StepRebooting, "Rebooting")
 	if err := m.nodes.Apply(n.ID); err != nil {
 		m.fail(n, "Couldn't reboot into the update: "+err.Error())
 		return false
@@ -461,13 +461,13 @@ func (m *Manager) waitBack(n *Node) bool {
 			if !n.WentDown {
 				m.update(func(*Job) { n.WentDown = true })
 			}
-			m.setStep(n, n.Step, "Offline while it reboots…")
+			m.setStep(n, n.Step, "Offline while it reboots")
 		case st.BootID == n.BootBefore:
 			if st.Job != nil && st.Job.Phase == osupdate.PhaseFailed {
 				m.fail(n, orDefault(st.Job.Error, "The reboot into the update failed."))
 				return false
 			}
-			m.setStep(n, StepRebooting, "Shutting down…")
+			m.setStep(n, StepRebooting, "Shutting down")
 		default:
 			m.update(func(*Job) { n.WentDown = true })
 			jb := st.Job
@@ -499,7 +499,7 @@ func (m *Manager) waitBack(n *Node) bool {
 				m.fail(n, orDefault(jb.Error, "It came back on the old image."))
 				return false
 			default:
-				m.setStep(n, StepVerifying, "Back online, checking the image…")
+				m.setStep(n, StepVerifying, "Back online, checking the image")
 			}
 		}
 		if time.Since(start) > m.RebootTimeout {

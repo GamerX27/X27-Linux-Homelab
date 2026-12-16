@@ -43,7 +43,7 @@ type installBody struct {
 	Env     *string `json:"env"`
 }
 
-// catalogRoutes serves the built-in app catalog on this node: what can be installed (with
+// catalogRoutes serves the App store on this node: what can be installed (with
 // this node's GPUs and what's installed already), a preview, and the install itself.
 func (l *Local) catalogRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /apps/catalog", func(w http.ResponseWriter, r *http.Request) {
@@ -60,18 +60,19 @@ func (l *Local) catalogRoutes(mux *http.ServeMux) {
 			}
 		}
 		// Stacks installed from the catalog, by app; and every stack name, so the dialog can
-		// suggest a free one.
+		// suggest a free one. "store" is those stacks' App store state, for the Update badge.
 		installed := map[string][]string{}
 		names := []string{}
 		cs, _ := l.docker.Containers()
-		for _, s := range docker.ListStacks(o, cs) {
+		stacks := docker.ListStacks(o, cs)
+		for _, s := range stacks {
 			names = append(names, s.Name)
 			if s.App != "" {
 				installed[s.App] = append(installed[s.App], s.Name)
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "hardware": hw, "installed": installed,
-			"stacks": names, "root": o.Root()})
+			"stacks": names, "root": o.Root(), "store": l.storeStatus(o, stacks), "source": l.storeGet.Status()})
 	})
 
 	render := func(r *http.Request) (installBody, *catalog.App, catalog.Result, docker.Owner, error) {
@@ -151,6 +152,11 @@ func (l *Local) catalogRoutes(mux *http.ServeMux) {
 			act(r, what, err)
 			writeJSON(w, http.StatusOK, map[string]any{"startError": "saved, but preparing its folders failed: " + err.Error(), "notes": res.Notes})
 			return
+		}
+		// What the store wrote, so later store changes can be applied (storesync).
+		if dir, err := docker.StackDir(o, body.Name); err == nil {
+			docker.WriteAppRecord(o, dir, docker.AppRecord{App: a.ID, Answers: res.Answers, GPU: body.GPU,
+				Catalog: a.Hash(), Rendered: catalog.Sum(res.Compose)})
 		}
 		act(r, what, nil)
 		job, err := l.stackJobs.Start(o, body.Name, "install", false)

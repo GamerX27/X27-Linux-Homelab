@@ -27,7 +27,7 @@ export function renderNetwork(el, { api, node, refreshNodes }) {
   // Waits for the main node's dashboard on its new port, then moves the page there.
   async function follow(port) {
     const url = `${location.protocol}//${location.hostname}:${port}/`;
-    const note = h('div.notice.warn', `Restarting on port ${port}… This page moves to `, h('a', { href: url }, url), ' when it\'s back.');
+    const note = h('div.notice.warn', `Restarting on port ${port}. This page moves to `, h('a', { href: url }, url), ' when it\'s back.');
     content.prepend(note);
     for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 2000));
@@ -44,7 +44,7 @@ export function renderNetwork(el, { api, node, refreshNodes }) {
       const p = Number(port.value);
       if (p === d.port) return;
       if (!await confirmAction('Change port', `The dashboard on ${node.name} restarts on port ${p}.`
-        + (node.local ? ' This page moves to the new address.' : ' The main node reaches it there from now on.'), 'Change port', false)) return;
+        + (node.local ? ' This page moves to the new address.' : ' The main machine reaches it there from now on.'), 'Change port', false)) return;
       const r = await busy(savePort, () => node.local ? api.post('/dashboard/port', { port: p }) : mainApi.post(`/api/nodes/${node.id}/port`, { port: p }));
       if (r && node.local) follow(p);
       else if (r) setTimeout(() => refreshNodes?.(), 4000);
@@ -54,15 +54,15 @@ export function renderNetwork(el, { api, node, refreshNodes }) {
     } }, 'Copy');
     return card({
       title: 'Dashboard access',
-      status: h('span.badge', d.mode === 'main' ? 'main node' : 'node'),
-      intro: 'Where this node\'s dashboard answers, and the certificate browsers and MCP clients see.',
-      foot: [d.mode === 'main' ? ['A ', h('a', { href: '#/settings/cluster' }, 'virtual IP'), ' that reaches the dashboard whichever node is up is set up under Settings → Cluster. '] : null,
-        'Same as ', h('code', 'dashboard status'), ' and ', h('code', 'dashboard port'), ' on the node; pairing and turning the dashboard off are done there.'],
+      status: h('span.badge', d.mode === 'main' ? 'main machine' : 'machine'),
+      intro: 'Where this machine\'s dashboard answers, and the certificate browsers and MCP clients see.',
+      foot: [d.mode === 'main' ? ['A ', h('a', { href: '#/settings/cluster' }, 'virtual IP'), ' that reaches the dashboard whichever machine is up is set up under Settings → Cluster. '] : null,
+        'Same as ', h('code', 'dashboard status'), ' and ', h('code', 'dashboard port'), ' on the machine; pairing and turning the dashboard off are done there.'],
     },
     kv([
       ['Addresses', (d.addresses || []).map((ip) => h('div.mono', `https://${ip.includes(':') ? `[${ip}]` : ip}:${d.port}`))],
       ['Certificate', h('span.token-row', h('code.wrap', d.fingerprint), copyFp)],
-      d.mode === 'node' ? ['Paired', d.paired ? 'Yes, with this main node' : 'No'] : null,
+      d.mode === 'node' ? ['Paired', d.paired ? 'Yes, with this main machine' : 'No'] : null,
     ]),
     h('div.form-grid.narrow', h('label.field', 'Port', port), h('div.row', savePort)),
     d.dev ? h('p.faint.hint', 'The dev server takes its port from --port.') : null);
@@ -72,7 +72,7 @@ export function renderNetwork(el, { api, node, refreshNodes }) {
   // wrong address can't lock it out; the main node keeps a paired node's change itself
   // once it answers on the new address.
   function networkCard(n) {
-    if (!n) return card({ title: 'Connections' }, h('div.notice', 'Network settings aren\'t available on this node.'));
+    if (!n) return card({ title: 'Connections' }, h('div.notice', 'Network settings aren\'t available on this machine.'));
     clearInterval(netTimer);
     const ip = (a) => a.split('/')[0];
     const list = (v) => v.split(/[\s,]+/).filter(Boolean);
@@ -123,14 +123,14 @@ export function renderNetwork(el, { api, node, refreshNodes }) {
         const lost = here && body.method === 'auto' && c.method === 'manual';
         if (!await confirmAction('Change network', `${c.device} on ${node.name} is reconfigured. If you don't keep the change within `
           + `${Math.round(n.revertAfter / 60)} minutes, it goes back to how it is now.`
-          + (moving ? ` This page loses the node; open it on the new address to keep the change.` : '')
-          + (lost ? ' DHCP may give the node another address; if this page loses it, the change goes back by itself.' : ''), 'Apply', false)) return;
+          + (moving ? ` This page loses the machine; open it on the new address to keep the change.` : '')
+          + (lost ? ' DHCP may give the machine another address; if this page loses it, the change goes back by itself.' : ''), 'Apply', false)) return;
         const r = await busy(save, () => node.local ? api.post(`/settings/network/${encodeURIComponent(c.uuid)}`, body)
           : mainApi.post(`/api/nodes/${encodeURIComponent(node.id)}/network/${encodeURIComponent(c.uuid)}`, body));
         if (!r) return;
         if (moving) {
           const url = `${location.protocol}//${ip(body.addresses[0])}${location.port ? `:${location.port}` : ''}/${location.hash}`;
-          clear(moveNote, h('div.notice.warn.card-section', 'Applying… Open ',
+          clear(moveNote, h('div.notice.warn.card-section', 'Applying. Open ',
             h('a', { href: url }, url), ', log in and press Keep on this page there.'));
         } else if (r.movedTo) {
           clear(moveNote, h('div.notice.card-section',

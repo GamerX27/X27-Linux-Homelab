@@ -398,7 +398,7 @@ func Progress(log string) string {
 		return "Downloading layer " + strconv.Itoa(fetched) + " of " + strconv.Itoa(total)
 	}
 	if len(last) > 160 {
-		last = last[:160] + "…"
+		last = last[:160]
 	}
 	return last
 }

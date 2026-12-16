@@ -1,0 +1,24 @@
+services:
+  # The newest release (a new one every quarter). The store moves it on to the next one; each
+  # upgrade migrates the data. Forgejo LTS is the slower, longer-supported one.
+  #
+  # The image starts as root, hands the data folder to its git user and runs Forgejo as that
+  # user: your own UID, so the files stay yours (UID 1000 when root installs it, since Forgejo
+  # won't run as root). Git over SSH is the container's own SSH server.
+  forgejo:
+    image: data.forgejo.org/forgejo/forgejo:17
+    container_name: [[.Name]]
+    restart: unless-stopped
+    ports:
+      - "[[.Opt.port]]:3000"
+      - "[[.Opt.ssh]]:22"
+    environment:
+      USER_UID: "[[if eq .UID 0]]1000[[else]][[.UID]][[end]]"
+      USER_GID: "[[if eq .UID 0]]1000[[else]][[.GID]][[end]]"
+      # Read into app.ini on every start. The setup page fills in the rest (domain, admin).
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__server__SSH_PORT: "[[.Opt.ssh]]"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+    mem_limit: 1g

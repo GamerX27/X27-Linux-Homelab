@@ -20,6 +20,7 @@ import (
 
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/activity"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/auth"
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/catalog"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/cluster"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/config"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/network"
@@ -157,6 +158,22 @@ func NewMain(o Options) (http.Handler, error) {
 		w.Header().Set("Cache-Control", "no-cache")
 		static.ServeHTTP(w, r)
 	}))
+	// App icons come from the App store in use, which can change without a new dashboard.
+	mux.HandleFunc("GET /appicons/{file}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutSuffix(r.PathValue("file"), ".svg")
+		f := ""
+		if ok {
+			f = catalog.IconFile(id)
+		}
+		if f == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, f)
+	})
 
 	mux.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Username, Password string }
@@ -334,6 +351,9 @@ func NewMain(o Options) (http.Handler, error) {
 		n, err := store.Remove(r.PathValue("id"))
 		if err == nil {
 			go store.Unpair(n)
+			if err = cl.forgetNode(n.ID); err == nil {
+				cl.Kick()
+			}
 		}
 		result(w, r, "remove node "+n.Name, "", err)
 	})
@@ -540,6 +560,11 @@ func NewNode(o Options) http.Handler {
 		if err == nil {
 			cfg.TokenHash = ""
 			err = cfg.Save()
+		}
+		if vip.Load().Enabled {
+			if verr := vip.Apply(vip.Config{}); verr != nil && err == nil {
+				err = verr
+			}
 		}
 		log.Printf("main node at %s unpaired this node", r.RemoteAddr)
 		activity.Add(activity.Entry{Via: "main node", Action: "unpaired by the main node at " + r.RemoteAddr, OK: true})

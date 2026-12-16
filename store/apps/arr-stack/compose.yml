@@ -1,0 +1,227 @@
+[[- $vpn := and .Opt.vpn (ne .Opt.vpn "none")]]
+services:
+  # Makes the TRaSH folder layout in the data folder before the apps start, owned by you.
+  init:
+    image: busybox:latest
+    container_name: [[.Name]]_init
+    restart: "no"
+    command: sh -c "mkdir -p /data/torrents/tv /data/torrents/movies /data/media/tv /data/media/movies && chown [[.UID]]:[[.GID]] /data /data/torrents /data/torrents/tv /data/torrents/movies /data/media /data/media/tv /data/media/movies || true"
+    volumes:
+      - "[[.Opt.data]]:/data"
+
+[[if $vpn]]
+  # All traffic from the *arr apps and qBittorrent goes through the VPN. Seerr stays direct.
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: [[.Name]]_gluetun
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - "[[.Opt.qbit]]:[[.Opt.qbit]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
+      - "[[.Opt.prowlarr]]:9696"
+      - "[[.Opt.sonarr]]:8989"
+      - "[[.Opt.radarr]]:7878"
+      - "[[.Opt.bazarr]]:6767"
+      - "[[.Opt.flaresolverr]]:8191"
+      - "[[.Opt.proxy]]:8888"
+      - "[[.Opt.shadowsocks]]:8388"
+      - "[[.Opt.shadowsocks]]:8388/udp"
+    volumes:
+      - ./gluetun:/gluetun
+    environment:
+      - VPN_SERVICE_PROVIDER=[[.Opt.vpn]]
+      - VPN_TYPE=[[.Opt.vpn_type]]
+[[if eq .Opt.vpn_type "wireguard"]]
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+[[if .Secret.wg_preshared]]
+      - WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY}
+[[end]]
+[[if .Opt.wg_addresses]]
+      - WIREGUARD_ADDRESSES=[[.Opt.wg_addresses]]
+[[end]]
+[[end]]
+[[if eq .Opt.vpn_type "openvpn"]]
+      - OPENVPN_USER=${OPENVPN_USER}
+      - OPENVPN_PASSWORD=${OPENVPN_PASSWORD}
+[[end]]
+[[if .Opt.vpn_countries]]
+      - SERVER_COUNTRIES=[[.Opt.vpn_countries]]
+[[end]]
+[[if .Opt.vpn_cities]]
+      - SERVER_CITIES=[[.Opt.vpn_cities]]
+[[end]]
+      - FIREWALL_VPN_INPUT_PORTS=[[.Opt.torrent]]
+      - TZ=[[.TZ]]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9999"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+[[end]]
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: [[.Name]]_qbittorrent
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+      - WEBUI_PORT=[[.Opt.qbit]]
+      - TORRENTING_PORT=[[.Opt.torrent]]
+    volumes:
+      - ./qbittorrent:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+[[if $vpn]]
+      gluetun:
+        condition: service_healthy
+    network_mode: "service:gluetun"
+[[else]]
+    ports:
+      - "[[.Opt.qbit]]:[[.Opt.qbit]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]"
+      - "[[.Opt.torrent]]:[[.Opt.torrent]]/udp"
+[[end]]
+    stop_grace_period: 10s
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: [[.Name]]_prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    volumes:
+      - ./prowlarr:/config
+[[if $vpn]]
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+[[else]]
+    ports:
+      - "[[.Opt.prowlarr]]:9696"
+[[end]]
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: [[.Name]]_flaresolverr
+    restart: unless-stopped
+    environment:
+      - LOG_LEVEL=info
+      - LOG_FILE=none
+      - LOG_HTML=false
+      - CAPTCHA_SOLVER=none
+      - TZ=[[.TZ]]
+    volumes:
+      - ./flaresolverr:/config
+[[if $vpn]]
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+[[else]]
+    ports:
+      - "[[.Opt.flaresolverr]]:8191"
+[[end]]
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: [[.Name]]_sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    volumes:
+      - ./sonarr:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+[[if $vpn]]
+      gluetun:
+        condition: service_healthy
+    network_mode: "service:gluetun"
+[[else]]
+    ports:
+      - "[[.Opt.sonarr]]:8989"
+[[end]]
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: [[.Name]]_radarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    volumes:
+      - ./radarr:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+[[if $vpn]]
+      gluetun:
+        condition: service_healthy
+    network_mode: "service:gluetun"
+[[else]]
+    ports:
+      - "[[.Opt.radarr]]:7878"
+[[end]]
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: [[.Name]]_bazarr
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - TZ=[[.TZ]]
+    volumes:
+      - ./bazarr:/config
+      - "[[.Opt.data]]:/data"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+[[if $vpn]]
+      gluetun:
+        condition: service_healthy
+    network_mode: "service:gluetun"
+[[else]]
+    ports:
+      - "[[.Opt.bazarr]]:6767"
+[[end]]
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    container_name: [[.Name]]_seerr
+    init: true
+    restart: unless-stopped
+    environment:
+      - PUID=[[.UID]]
+      - PGID=[[.GID]]
+      - LOG_LEVEL=debug
+      - TZ=[[.TZ]]
+      - PORT=5055
+    ports:
+      - "[[.Opt.seerr]]:5055"
+    volumes:
+      - ./seerr:/app/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s

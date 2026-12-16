@@ -196,7 +196,7 @@ var All = []Tool{
 			return map[string]any{"file": f.File, "compose": f.Compose, "envVariables": EnvNames(f.Env)}, nil
 		}},
 	{Name: "list_containers", Scope: Read, Params: with(nil),
-		Description: "Every container on a node: name, image, state (running, exited, restarting…), status text, its compose project and ports.",
+		Description: "Every container on a node: name, image, state (running, exited, restarting and so on), status text, its compose project and ports.",
 		Run: func(c Call) (any, error) {
 			cs, err := decode[[]struct {
 				ID     string            `json:"Id"`
@@ -566,7 +566,7 @@ var All = []Tool{
 			return sb.String(), nil
 		}},
 	{Name: "list_services", Scope: Read, Params: with(nil),
-		Description: "The node's switchable services (SSH, smartd, Docker, …) with enabled/active state, and its automatic OS update schedule (next and last run, Gotify on or off).",
+		Description: "The node's switchable services (SSH, smartd, Docker and others) with enabled/active state, and its automatic OS update schedule (next and last run, Gotify on or off).",
 		Run: func(c Call) (any, error) {
 			raw, err := c.nodeGet("/features")
 			if err != nil {

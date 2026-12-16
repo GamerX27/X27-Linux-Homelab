@@ -1,0 +1,31 @@
+{
+  "name": "Pi-hole",
+  "category": "Network",
+  "description": "The classic network-wide ad blocker: a filtering DNS server with blocklists, per-client groups and a stats dashboard, for every device on your LAN.",
+  "website": "https://pi-hole.net",
+  "options": [
+    {
+      "id": "dns",
+      "label": "DNS port",
+      "kind": "port",
+      "default": "53",
+      "proto": "both",
+      "help": "What the whole network sends its DNS queries to. 53 needs this machine's port free (it is, on this OS); your router or DHCP server hands this address out as DNS."
+    },
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "8080",
+      "link": true
+    },
+    {
+      "id": "password",
+      "label": "Admin password",
+      "kind": "secret",
+      "help": "For the web UI. Left empty, one is generated and kept in the app's .env."
+    }
+  ],
+  "webPort": "port",
+  "notes": "Open the web UI and log in with the admin password (in the app's .env); the first visit asks for an upstream DNS server. Then set your router or DHCP server to hand out this machine as DNS, and every device on the LAN filters through it.[[if ne .Opt.dns \"53\"]]\nDNS also answers on port [[.Opt.dns]]; a router that forces port 53 upstream won't reach it, so use 53 if your devices can't be pointed at another port.[[end]]\nFor your own recursive resolver instead of a public upstream, install Unbound and give this machine with its port as the upstream here."
+}

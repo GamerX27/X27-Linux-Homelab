@@ -1,0 +1,5 @@
+# VPN credentials, kept out of compose.yml. Filled in when a VPN provider is set.
+WIREGUARD_PRIVATE_KEY=[[.Secret.wg_private]]
+WIREGUARD_PRESHARED_KEY=[[.Secret.wg_preshared]]
+OPENVPN_USER=[[.Secret.ovpn_user]]
+OPENVPN_PASSWORD=[[.Secret.ovpn_pass]]

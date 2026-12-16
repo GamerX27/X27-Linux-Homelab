@@ -24,7 +24,7 @@ export function renderCluster(el, { menuButton }) {
   const content = h('div.stack', loadingCard());
   clear(el,
     h('div.page-head', h('div.row', menuButton(), h('div', h('h1', 'Cluster'),
-      h('div.sub', 'Settings for all your nodes together: one address and shared storage.')))),
+      h('div.sub', 'Settings for all your machines together: one address and shared storage.')))),
     content);
   let timer, stopped = false, cl = null;
 
@@ -56,14 +56,14 @@ export function renderCluster(el, { menuButton }) {
     const add = h('select', { 'aria-label': 'Add a member' });
     const drawList = () => {
       clear(list, members.map((id, i) => h('li',
-        h('span.member-name', nodeName(id), id === 'local' ? h('span.badge.gap-left', 'main node') : null),
+        h('span.member-name', nodeName(id), id === 'local' ? h('span.badge.gap-left', 'main machine') : null),
         h('span.faint', `priority ${Math.max(150 - 10 * i, 1)}`),
         h('span.spacer'),
         h('button.btn.small.ghost', { type: 'button', disabled: i === 0, 'aria-label': `Move ${nodeName(id)} up`, onclick: () => { [members[i - 1], members[i]] = [members[i], members[i - 1]]; drawList(); } }, icon('arrow-up', 14)),
         h('button.btn.small.ghost', { type: 'button', disabled: i === members.length - 1, 'aria-label': `Move ${nodeName(id)} down`, onclick: () => { [members[i + 1], members[i]] = [members[i], members[i + 1]]; drawList(); } }, icon('arrow-down', 14)),
         h('button.btn.small.ghost', { type: 'button', 'aria-label': `Remove ${nodeName(id)}`, onclick: () => { members.splice(i, 1); drawList(); } }, icon('x', 14)))));
       const rest = cl.nodes.filter((n) => !members.includes(n.id));
-      clear(add, h('option', { value: '' }, rest.length ? 'Add a member…' : 'Every node is a member'), rest.map((n) => h('option', { value: n.id }, n.name)));
+      clear(add, h('option', { value: '' }, rest.length ? 'Add a member' : 'Every node is a member'), rest.map((n) => h('option', { value: n.id }, n.name)));
       add.disabled = !rest.length;
     };
     add.addEventListener('change', () => { if (add.value) { members.push(add.value); drawList(); } });
@@ -74,7 +74,7 @@ export function renderCluster(el, { menuButton }) {
         h('div.faint.hint', 'An extra address on your LAN. Pick a free one in the same subnet as every member.'))),
       h('div.form-grid', h('label.field', 'Address', addr), h('label.field', 'Prefix', prefix)),
       h('div.field', h('span', 'Members, highest priority first'), list, add),
-      h('p.faint', 'The first member that\'s up holds the address. The main node doesn\'t have to be one: then the address and the dashboard on it live only on the other members.'),
+      h('p.faint', 'The first member that\'s up holds the address. The main machine doesn\'t have to be one: then the address and the dashboard on it live only on the other members.'),
       h('label.check-row', failback, h('span', h('strong', 'Move back to the first member by itself'),
         h('div.faint.hint', 'Off: the address stays where it is until you move it ("Move virtual IP here").'))),
       err);
@@ -96,7 +96,7 @@ export function renderCluster(el, { menuButton }) {
     if (!await confirmAction(`Move the virtual IP to ${m.name}`,
       `Every member but ${m.name} gives the address up, and ${m.name} takes it. `
       + 'The dashboard on the virtual IP is away for a few seconds.', 'Move it', false)) return;
-    toast(`Moving the virtual IP to ${m.name}…`);
+    toast(`Moving the virtual IP to ${m.name}`);
     try { const r = await api.post('/api/cluster/switchover', { to: m.nodeId }); toast(r.output || 'Moved.'); }
     catch (e) { toast(e.message, true); }
     load();
@@ -116,10 +116,10 @@ export function renderCluster(el, { menuButton }) {
       else if (vs && !vs.active) st = h('span.status.crit', 'keepalived isn\'t running');
       else if (vs?.error) st = h('span.status.warn', { title: vs.error }, 'Problem');
       else st = h('span.status.idle', 'Standby');
-      const copied = m.nodeId === 'local' ? h('span.faint', 'main node') : !m.sync ? h('span.faint', '—')
+      const copied = m.nodeId === 'local' ? h('span.faint', 'main machine') : !m.sync ? h('span.faint', '—')
         : m.sync.error ? h('span.error-text', { title: m.sync.error }, 'copy failed') : h('span.faint', ago(m.sync.at));
       return h('tr',
-        h('td', h('strong', m.name), m.nodeId === 'local' ? h('span.badge.gap-left', 'main node') : null,
+        h('td', h('strong', m.name), m.nodeId === 'local' ? h('span.badge.gap-left', 'main machine') : null,
           vs?.error && m.online ? h('div.sub.error-text', vs.error) : null),
         h('td.num-cell', m.priority),
         h('td', st),
@@ -130,14 +130,14 @@ export function renderCluster(el, { menuButton }) {
     return card({
       title: 'Virtual IP',
       status,
-      actions: h('button.btn', { class: v.address ? '' : 'primary', disabled: ro(), onclick: vipDialog }, v.address ? 'Edit…' : 'Set up…'),
+      actions: h('button.btn', { class: v.address ? '' : 'primary', disabled: ro(), onclick: vipDialog }, v.address ? 'Edit' : 'Set up'),
       intro: 'One address on your LAN for the dashboard, held by whichever member is up.',
       help: [h('p', 'If the member holding it, or its dashboard, stops, the next member takes it within a few seconds.'),
-        h('p', 'A member that isn\'t the main node serves the dashboard there with the paired nodes, API tokens and cluster settings it was last sent. Changes made there aren\'t kept.')],
+        h('p', 'A member that isn\'t the main machine serves the dashboard there with the paired machines, API tokens and cluster settings it was last sent. Changes made there aren\'t kept.')],
     },
     v.address ? kv([['Address', h('span.mono', `${v.address}/${v.prefix}`)],
       ['Failback', v.failback ? 'Moves back to the first member by itself' : 'Stays where it is until moved']]) : null,
-    cl.members.length ? table(['Member', 'Priority', 'Status', 'Copy of the main node\'s state', ''], rows) : null);
+    cl.members.length ? table(['Member', 'Priority', 'Status', 'Copy of the main machine\'s state', ''], rows) : null);
   }
 
   // ---- Shared storage ----
@@ -152,8 +152,8 @@ export function renderCluster(el, { menuButton }) {
     some.addEventListener('change', sync);
     return {
       el: h('div.field', h('span', 'Mount it on'),
-        h('label.check-row', all, h('span', h('strong', 'Every node'), h('span.muted', ' · nodes paired later get it too'))),
-        h('label.check-row', some, h('span', h('strong', 'Chosen nodes'))), list),
+        h('label.check-row', all, h('span', h('strong', 'Every machine'), h('span.muted', ' · machines paired later get it too'))),
+        h('label.check-row', some, h('span', h('strong', 'Chosen machines'))), list),
       body: () => ({ nodes: some.checked ? boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value) : [] }),
     };
   }
@@ -171,13 +171,13 @@ export function renderCluster(el, { menuButton }) {
         if (b.nodes && b.nodes.length === 0 && picker.el.querySelectorAll('input[type=radio]')[1].checked) throw new Error('Pick at least one node.');
         const r = await api.post(sh ? `/api/cluster/shares/${encodeURIComponent(sh.name)}` : '/api/cluster/shares', b);
         const bad = (r.nodes || []).filter((n) => n.state === 'failed' || n.state === 'offline');
-        toast(bad.length ? `${b.name} saved; it couldn't be mounted on ${bad.map((n) => n.name).join(', ')} yet.` : `${b.name} is mounted on ${(r.nodes || []).length} node(s).`, bad.length > 0);
+        toast(bad.length ? `${b.name} saved; it couldn't be mounted on ${bad.map((n) => n.name).join(', ')} yet.` : `${b.name} is mounted on ${(r.nodes || []).length} machine(s).`, bad.length > 0);
       } });
     if (v) load();
   }
 
   async function shareRemove(sh) {
-    if (!await confirmAction(`Remove ${sh.name}`, `/var/mnt/${sh.name} is unmounted on every node and the share is deleted from the cluster, with its stored password. The files on ${sh.server} aren't touched. Containers that use the folder see an empty folder afterwards.`, 'Remove')) return;
+    if (!await confirmAction(`Remove ${sh.name}`, `/var/mnt/${sh.name} is unmounted on every machine and the share is deleted from the cluster, with its stored password. The files on ${sh.server} aren't touched. Containers that use the folder see an empty folder afterwards.`, 'Remove')) return;
     try { await api.del(`/api/cluster/shares/${encodeURIComponent(sh.name)}`); toast(`${sh.name} removed.`); } catch (e) { toast(e.message, true); }
     load();
   }
@@ -192,33 +192,33 @@ export function renderCluster(el, { menuButton }) {
         h('td', per.length ? h('div.node-chips', per.map((n) => {
           const [cls, label] = SHARE_STATES[n.state] || ['idle', n.state || 'unknown'];
           return h('span.status', { class: cls, title: n.error || '' }, `${n.name}: ${label}`);
-        })) : h('span.faint', 'checking…'),
+        })) : h('span.faint', 'checking'),
         per.filter((n) => n.error).map((n) => h('div.sub.error-text.pre-wrap', `${n.name}: ${n.error}`))),
         h('td.actions', menu([
-          { label: 'Edit…', disabled: ro(), onclick: () => shareEdit(sh) },
-          { label: 'Try again on every node', disabled: ro(), onclick: async () => {
+          { label: 'Edit', disabled: ro(), onclick: () => shareEdit(sh) },
+          { label: 'Try again on every machine', disabled: ro(), onclick: async () => {
             try { await api.post(`/api/cluster/shares/${encodeURIComponent(sh.name)}/retry`); toast('Checked every node.'); } catch (e) { toast(e.message, true); }
             load();
           } },
           { label: 'Copy compose line', onclick: async () => {
             try { await navigator.clipboard.writeText(`- /var/mnt/${sh.name}:/${sh.name}`); toast('Copied.'); } catch { toast('Couldn\'t copy', true); }
           } },
-          { label: 'Remove…', danger: true, disabled: ro(), onclick: () => shareRemove(sh) },
+          { label: 'Remove', danger: true, disabled: ro(), onclick: () => shareRemove(sh) },
         ], `Actions for ${sh.name}`)));
     });
     return card({
       title: 'Shared storage',
-      actions: h('button.btn.primary', { disabled: ro(), onclick: () => shareEdit(null) }, 'Add share…'),
-      intro: ['NFS and SMB shares mounted at the same ', h('code', '/var/mnt/<name>'), ' on every node, or the ones you pick.'],
+      actions: h('button.btn.primary', { disabled: ro(), onclick: () => shareEdit(null) }, 'Add share'),
+      intro: ['NFS and SMB shares mounted at the same ', h('code', '/var/mnt/<name>'), ' on every machine, or the ones you pick.'],
       help: [h('p', 'A compose file that uses it, like ', h('code', '- /var/mnt/media:/media'),
-        ', then works on any of them, so an app can move between nodes without carrying its data.'),
-      h('p', 'Each node tests the share before mounting it, and a node that\'s off gets it when it\'s back. On each node it shows under Files → Network shares as Managed by Cluster.')],
-    }, table(['Name', 'Share', 'Nodes', 'Status', ''], rows, 'No cluster shares yet.'));
+        ', then works on any of them, so an app can move between machines without carrying its data.'),
+      h('p', 'Each machine tests the share before mounting it, and a machine that\'s off gets it when it\'s back. On each machine it shows under Files → Network shares as Managed by Cluster.')],
+    }, table(['Name', 'Share', 'Machines', 'Status', ''], rows, 'No cluster shares yet.'));
   }
 
   function draw() {
     clear(content,
-      ro() ? h('div.notice.warn', 'This node is standing in for the main node. You can look at the cluster here; change it on the main node.') : null,
+      ro() ? h('div.notice.warn', 'This machine is standing in for the main machine. You can look at the cluster here; change it on the main machine.') : null,
       vipCard(), sharesCard());
   }
 

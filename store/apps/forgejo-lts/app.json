@@ -1,0 +1,26 @@
+{
+  "name": "Forgejo LTS",
+  "category": "Development",
+  "description": "Your own Git server, long-term support: only security and bug fixes, for over a year. Repositories, pull requests, issues, packages and built-in Actions for CI, like GitHub. Light enough for a small machine.",
+  "website": "https://forgejo.org",
+  "options": [
+    {
+      "id": "port",
+      "label": "Web port",
+      "kind": "port",
+      "default": "3000"
+    },
+    {
+      "id": "ssh",
+      "label": "Git over SSH port",
+      "kind": "port",
+      "default": "2222",
+      "help": "For git clone over SSH. Port 22 is the machine's own SSH, so Forgejo gets its own."
+    }
+  ],
+  "webPort": "port",
+  "dirs": [
+    "data"
+  ],
+  "notes": "Open Forgejo on port [[.Opt.port]]. The first page is the setup: everything is filled in already (it uses SQLite, no database to run). Check that Server domain and Forgejo base URL are the address you'll open Forgejo on, then open Administrator account settings at the bottom, create your account and click Install Forgejo.\n\nClone over SSH on port [[.Opt.ssh]]: add your SSH key under Settings → SSH / GPG keys.\n\nTo run Actions (CI), install Forgejo Runner from the App store. In Forgejo go to Site administration → Actions → Runners → Create new runner, and give the runner the UUID and token it shows.\n\nThis is the long-term support release (Forgejo 15, supported until July 2027): only fixes, no new features. The App store moves it to the next LTS before this one ends. Want the newest features instead? An LTS install can move to Forgejo later (change the image tag in its compose file); going back from Forgejo to LTS isn't possible."
+}

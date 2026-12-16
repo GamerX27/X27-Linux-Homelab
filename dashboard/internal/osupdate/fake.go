@@ -149,7 +149,7 @@ func fakeStage(apply bool) error {
 	fake.started, fake.autoApply = now, apply
 	fake.job = &Job{ID: fmt.Sprint(now.UnixNano()), Phase: PhaseChecking, BootID: fakeBootID(),
 		From: fake.version, FromName: "X27-Linux Homelab 44 (" + fake.version + ")", StartedAt: now.Unix(), UpdatedAt: now.Unix()}
-	fakeLogf("Checking for an update…")
+	fakeLogf("Checking for an update")
 	if fake.next == "" {
 		fake.job.Phase = PhaseUpToDate
 		fakeLogf("No update available.")

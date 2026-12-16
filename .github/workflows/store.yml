@@ -1,0 +1,37 @@
+name: store
+# Checks the App store (store/) when it changes. The store isn't part of the OS image build:
+# machines download it from this repo themselves (main for :stable, testing for :testing), so
+# a store change reaches them within 6 hours without a new image. Every machine also checks a
+# download before using it and keeps its current store when the check fails; this catches the
+# mistake before it's pushed to the branch machines follow.
+# Gated on github.server_url like build.yml, so the Forgejo mirror skips it.
+on:
+  push:
+    paths:
+      - "store/**"
+      - "dashboard/internal/catalog/**"
+      - "dashboard/internal/storefetch/**"
+      - ".github/workflows/store.yml"
+  pull_request:
+    paths:
+      - "store/**"
+      - "dashboard/internal/catalog/**"
+      - "dashboard/internal/storefetch/**"
+      - ".github/workflows/store.yml"
+  workflow_dispatch:
+
+jobs:
+  check:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: dashboard/go.mod
+          cache-dependency-path: dashboard/go.sum
+      # Every app loads, renders with its defaults and each GPU, and gives valid compose
+      # (docker compose config, preinstalled on the runner).
+      - name: Check the store
+        working-directory: dashboard
+        run: go test ./internal/catalog/ ./internal/storefetch/ ./internal/storesync/

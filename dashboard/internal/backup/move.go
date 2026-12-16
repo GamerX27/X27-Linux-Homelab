@@ -166,7 +166,7 @@ func (m *Manager) PlanMove(o docker.Owner, name string) (MovePlan, error) {
 			continue
 		}
 		if isAnonymous(name) {
-			p.Warnings = append(p.Warnings, fmt.Sprintf("an unnamed volume (%s…) isn't copied: the new node makes a fresh one. Name it in the compose file to move its data", name[:12]))
+			p.Warnings = append(p.Warnings, fmt.Sprintf("an unnamed volume (%s) isn't copied: the new node makes a fresh one. Name it in the compose file to move its data", name[:12]))
 			continue
 		}
 		size := dirSize(v.Mountpoint)

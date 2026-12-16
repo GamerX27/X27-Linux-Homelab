@@ -1,0 +1,6 @@
+FORGEJO_URL=[[.Opt.url]]
+RUNNER_UUID=[[.Opt.uuid]]
+RUNNER_TOKEN=[[.Secret.token]]
+# Labels this runner offers (comma-separated name:docker://image). Workflows ask for one
+# with runs-on.
+RUNNER_LABELS=docker:docker://node:lts,ubuntu-latest:docker://node:lts
