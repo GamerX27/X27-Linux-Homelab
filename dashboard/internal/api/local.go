@@ -520,6 +520,7 @@ func (l *Local) Handler() http.Handler {
 		}
 		cs, err := l.docker.Containers()
 		stacks := docker.ListStacks(o, cs)
+		matchStacks(stacks, cs)
 		ok(w, map[string]any{"root": o.Root(), "stacks": stacks, "jobs": l.stackJobs.List(),
 			"store": l.storeStatus(o, stacks)}, err)
 	})

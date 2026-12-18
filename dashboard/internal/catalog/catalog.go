@@ -35,6 +35,7 @@ import (
 	"sync"
 	"text/template"
 
+	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/compose"
 	"github.com/gamerx27/x27-linux-homelab/dashboard/internal/hardware"
 )
 
@@ -88,6 +89,7 @@ type App struct {
 	files        map[string]*template.Template
 	notes        *template.Template
 	hash         string // of what it writes: compose.yml, env and starter files (see Hash)
+	images       []imageRef // the images its compose template uses, for matching stacks
 }
 
 // Hash identifies the version of what the app writes into a stack folder: its compose and
@@ -232,6 +234,7 @@ func load(fsys fs.FS) ([]*App, error) {
 		if err != nil {
 			return nil, err
 		}
+		a.images = parseImages(compose.Images(string(c)))
 		sum := sha256.New()
 		sum.Write([]byte(shared))
 		sum.Write([]byte("\x00compose\x00"))

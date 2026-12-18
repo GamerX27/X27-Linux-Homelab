@@ -65,6 +65,7 @@ func (l *Local) catalogRoutes(mux *http.ServeMux) {
 		names := []string{}
 		cs, _ := l.docker.Containers()
 		stacks := docker.ListStacks(o, cs)
+		matchStacks(stacks, cs)
 		for _, s := range stacks {
 			names = append(names, s.Name)
 			if s.App != "" {

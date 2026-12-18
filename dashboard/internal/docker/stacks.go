@@ -69,7 +69,7 @@ type Stack struct {
 	Containers []string `json:"containers"`
 	Ports      []Port   `json:"ports"`
 	MovedTo    string   `json:"movedTo,omitempty"` // moved to this node; this copy is left stopped
-	App        string   `json:"app,omitempty"`    // the catalog app it was installed from (AppFile)
+	App        string   `json:"app,omitempty"`    // the catalog app it was installed from (AppFile), or matches by image
 }
 
 // AppFile in a stack folder says which catalog app (internal/catalog) it was installed from,
