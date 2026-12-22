@@ -2,6 +2,10 @@
 WEBUI_PORT=3050
 MAX_CONCURRENT_DOWNLOADS=[[.Opt.maxdl]]
 
+# yt-dlp update channel: stable (weekly check) or nightly (pre-release builds,
+# daily check; YouTube fixes arrive sooner, but a build may break).
+YTDLP_BRANCH=[[.Opt.ytdlp]]
+
 # Host UID/GID, so downloaded files are owned by you, not root
 PUID=[[.UID]]
 PGID=[[.GID]]

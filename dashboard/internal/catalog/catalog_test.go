@@ -320,7 +320,7 @@ func TestArchiver(t *testing.T) {
 	for _, want := range []string{
 		"WEBUI_PORT=3050", "MAX_CONCURRENT_DOWNLOADS=4", "PUID=1000", "PGID=1000",
 		"JELLYFIN_URL=http://192.168.1.10:8096", "JELLYFIN_MEDIA_PATH=/var/mnt/media",
-		"JELLYFIN_MEDIA_MOUNT=/var/mnt/media:/var/mnt/media",
+		"JELLYFIN_MEDIA_MOUNT=/var/mnt/media:/var/mnt/media", "YTDLP_BRANCH=stable\n",
 	} {
 		if !strings.Contains(r.Env, want) {
 			t.Errorf("env lacks %q:\n%s", want, r.Env)
@@ -382,6 +382,19 @@ func TestArchiver(t *testing.T) {
 	}
 	if !slices.Contains(r.Dirs, "gluetun") || len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
 		t.Errorf("dirs %v, ports %v", r.Dirs, r.Ports)
+	}
+
+	if strings.Contains(r.Notes, "nightly") {
+		t.Errorf("stable notes mention nightly: %s", r.Notes)
+	}
+
+	// yt-dlp's nightly channel.
+	r, err = a.Render(Install{Name: "arch", Options: map[string]string{"ytdlp": "nightly"}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Env, "YTDLP_BRANCH=nightly\n") || !strings.Contains(r.Notes, "nightly channel") {
+		t.Errorf("nightly:\n%s\n%s", r.Env, r.Notes)
 	}
 
 	// A VPN provider needs its keys.
