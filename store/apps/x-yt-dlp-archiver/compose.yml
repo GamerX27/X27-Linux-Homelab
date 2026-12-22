@@ -1,14 +1,71 @@
+[[- $vpn := and .Opt.vpn (ne .Opt.vpn "none")]]
 services:
+[[- if $vpn]]
+  # All archiver traffic goes through the VPN. If it drops, downloads stop
+  # (kill switch); the web UI stays reachable on 3050.
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: [[.Name]]_gluetun
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - "3050:3050"
+    volumes:
+      - ./gluetun:/gluetun
+    environment:
+      - VPN_SERVICE_PROVIDER=[[.Opt.vpn]]
+      - VPN_TYPE=[[.Opt.vpn_type]]
+[[- if eq .Opt.vpn_type "wireguard"]]
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+[[- if .Secret.wg_preshared]]
+      - WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY}
+[[- end]]
+[[- if .Opt.wg_addresses]]
+      - WIREGUARD_ADDRESSES=[[.Opt.wg_addresses]]
+[[- end]]
+[[- end]]
+[[- if eq .Opt.vpn_type "openvpn"]]
+      - OPENVPN_USER=${OPENVPN_USER}
+      - OPENVPN_PASSWORD=${OPENVPN_PASSWORD}
+[[- end]]
+[[- if .Opt.vpn_countries]]
+      - SERVER_COUNTRIES=[[.Opt.vpn_countries]]
+[[- end]]
+[[- if .Opt.vpn_cities]]
+      - SERVER_CITIES=[[.Opt.vpn_cities]]
+[[- end]]
+[[- if and .Opt.lan (ne .Opt.lan "none")]]
+      # LAN the archiver may still reach past the VPN firewall (Jellyfin).
+      - FIREWALL_OUTBOUND_SUBNETS=[[.Opt.lan]]
+[[- end]]
+      - TZ=[[.TZ]]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9999"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+[[end]]
   archiver:
     image: git.xlabsx27.com/x27/x-yt-dlp-archiver:latest
     container_name: [[.Name]]
     restart: unless-stopped
     init: true
     env_file: .env
-
+[[if $vpn]]
+    # Shares the VPN's network; the web UI on 3050 is published by gluetun.
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+[[- else]]
     # Host networking so YouTube sees the node's own IP; its bot detection
     # blocks container IPs. The web UI is on port 3050.
     network_mode: host
+[[- end]]
 
     volumes:
       - downloads_tmp:/app/tmp_downloads

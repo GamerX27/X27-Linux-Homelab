@@ -343,6 +343,62 @@ func TestArchiver(t *testing.T) {
 	if len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
 		t.Errorf("ports %v", r.Ports)
 	}
+	// No VPN by default.
+	if strings.Contains(r.Compose, "gluetun") || !strings.Contains(r.Compose, "network_mode: host") {
+		t.Errorf("default should be host network without a VPN:\n%s", r.Compose)
+	}
+	if strings.Contains(r.Notes, "VPN (Gluetun") {
+		t.Errorf("VPN off notes: %s", r.Notes)
+	}
+
+	// WireGuard VPN: the archiver shares gluetun's network, which publishes 3050.
+	r, err = a.Render(Install{Name: "arch", Options: map[string]string{
+		"media": "/var/mnt/media", "vpn": "airvpn",
+		"wg_private":   "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"wg_addresses": "10.2.0.2/32", "vpn_countries": "Norway",
+	}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"container_name: arch_gluetun", "container_name: arch\n", "VPN_SERVICE_PROVIDER=airvpn", "VPN_TYPE=wireguard",
+		"WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}", "WIREGUARD_ADDRESSES=10.2.0.2/32", "SERVER_COUNTRIES=Norway",
+		"FIREWALL_OUTBOUND_SUBNETS=192.168.0.0/16,10.0.0.0/8", `network_mode: "service:gluetun"`, `"3050:3050"`,
+		"condition: service_healthy", "http://localhost:3050/api/health",
+	} {
+		if !strings.Contains(r.Compose, want) {
+			t.Errorf("VPN compose lacks %q:\n%s", want, r.Compose)
+		}
+	}
+	if strings.Contains(r.Compose, "network_mode: host") || strings.Contains(r.Compose, "WIREGUARD_PRESHARED_KEY") ||
+		strings.Contains(r.Compose, "AAAAAAAA") {
+		t.Errorf("VPN compose:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Env, "WIREGUARD_PRIVATE_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=") {
+		t.Errorf("env lacks the key:\n%s", r.Env)
+	}
+	if !strings.Contains(r.Notes, "provider airvpn") || !strings.Contains(r.Notes, "192.168.0.0/16") {
+		t.Errorf("VPN notes: %s", r.Notes)
+	}
+	if !slices.Contains(r.Dirs, "gluetun") || len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
+		t.Errorf("dirs %v, ports %v", r.Dirs, r.Ports)
+	}
+
+	// A VPN provider needs its keys.
+	if _, err := a.Render(Install{Name: "arch", Options: map[string]string{"vpn": "mullvad"}}, 1000, 1000, "UTC", testHW); err == nil {
+		t.Error("VPN rendered without keys")
+	}
+	// OpenVPN uses the username and password.
+	r, err = a.Render(Install{Name: "arch", Options: map[string]string{
+		"vpn": "nordvpn", "vpn_type": "openvpn", "ovpn_user": "user", "ovpn_pass": "secret123", "lan": "none",
+	}}, 1000, 1000, "UTC", testHW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, "OPENVPN_USER=${OPENVPN_USER}") || strings.Contains(r.Compose, "WIREGUARD_PRIVATE_KEY") ||
+		strings.Contains(r.Compose, "FIREWALL_OUTBOUND_SUBNETS") {
+		t.Errorf("openvpn:\n%s", r.Compose)
+	}
 }
 
 func TestNextcloud(t *testing.T) {

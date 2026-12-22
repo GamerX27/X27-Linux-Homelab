@@ -1,7 +1,7 @@
 {
   "name": "X-YT-DLP Archiver",
   "category": "Downloads",
-  "description": "Archive YouTube: search, paste links or monitor playlists, with finished files dropped straight into the folder Jellyfin reads. Uses the host network, since YouTube blocks container IPs.",
+  "description": "Archive YouTube: search, paste links or monitor playlists, with finished files dropped straight into the folder Jellyfin reads. Uses the host network by default, since YouTube blocks container IPs, and can optionally download through a VPN with Gluetun (any Gluetun provider).",
   "website": "https://git.xlabsx27.com/X27/X-YT-DLP-Archiver",
   "options": [
     {
@@ -31,6 +31,80 @@
       "kind": "text",
       "default": "2",
       "advanced": true
+    },
+    {
+      "id": "vpn",
+      "label": "VPN provider",
+      "kind": "text",
+      "default": "none",
+      "help": "none to download from this node's own IP (best for YouTube), or a Gluetun provider name: airvpn, mullvad, protonvpn, nordvpn, surfshark, private internet access and others. See https://github.com/qdm12/gluetun-wiki/tree/main/setup/providers. YouTube often asks VPN IPs to sign in, so some downloads may fail through a VPN. Keys stay in the app's .env."
+    },
+    {
+      "id": "vpn_type",
+      "label": "VPN type",
+      "kind": "text",
+      "default": "wireguard",
+      "help": "wireguard or openvpn (lowercase). AirVPN, Mullvad and ProtonVPN use wireguard; some providers use openvpn."
+    },
+    {
+      "id": "wg_private",
+      "label": "WireGuard private key",
+      "kind": "key",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=wireguard",
+      "help": "From your provider's WireGuard config. AirVPN: Config generator → WireGuard → Private key. Kept in the app's .env."
+    },
+    {
+      "id": "wg_preshared",
+      "label": "WireGuard preshared key",
+      "kind": "key",
+      "help": "AirVPN's WireGuard config includes one. Leave empty if your provider doesn't."
+    },
+    {
+      "id": "wg_addresses",
+      "label": "WireGuard addresses",
+      "kind": "text",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=wireguard",
+      "help": "The Addresses line from the WireGuard config, e.g. 10.2.0.2/32. AirVPN shows it as Interface Address."
+    },
+    {
+      "id": "ovpn_user",
+      "label": "OpenVPN username",
+      "kind": "key",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=openvpn",
+      "help": "Only for OpenVPN providers."
+    },
+    {
+      "id": "ovpn_pass",
+      "label": "OpenVPN password",
+      "kind": "key",
+      "required": true,
+      "requiredWhen": "vpn,vpn!=none,vpn_type=openvpn",
+      "help": "Only for OpenVPN providers."
+    },
+    {
+      "id": "vpn_countries",
+      "label": "VPN countries",
+      "kind": "text",
+      "advanced": true,
+      "help": "Optional: comma-separated countries, e.g. Norway,Sweden. Gluetun picks a server there."
+    },
+    {
+      "id": "vpn_cities",
+      "label": "VPN cities",
+      "kind": "text",
+      "advanced": true,
+      "help": "Optional: comma-separated cities."
+    },
+    {
+      "id": "lan",
+      "label": "LAN subnets",
+      "kind": "text",
+      "default": "192.168.0.0/16,10.0.0.0/8",
+      "advanced": true,
+      "help": "With a VPN: comma-separated subnets the archiver may still reach directly, so a Jellyfin on your LAN keeps working. Set to none to block everything outside the VPN."
     }
   ],
   "fixedPorts": [
@@ -40,5 +114,8 @@
     }
   ],
   "webFixed": 3050,
-  "notes": "Open the web UI on port 3050 and search or paste links; a parallel count of [[.Opt.maxdl]] downloads run at a time. The folder you picked is mounted at [[.Opt.media]] inside, so Jellyfin picks up finished files as soon as its library refreshes.[[if .Opt.jellyfinurl]]\nJellyfin is wired up (Monitor tab: playlists become monitors whose new videos download automatically).[[else]]\nNo Jellyfin yet: downloads save to your browser instead. Add the URL and an API key (Jellyfin → Dashboard → API keys) in the app's .env to turn on the Monitor tab.[[end]]\nThere is also a browser extension in the project's repo, handy for archiving the page you're watching."
+  "dirs": [
+    "gluetun"
+  ],
+  "notes": "[[$vpn := and .Opt.vpn (ne .Opt.vpn \"none\")]]Open the web UI on port 3050 and search or paste links; a parallel count of [[.Opt.maxdl]] downloads run at a time. The folder you picked is mounted at [[.Opt.media]] inside, so Jellyfin picks up finished files as soon as its library refreshes.[[if $vpn]]\nDownloads go through the VPN (Gluetun, provider [[.Opt.vpn]]). If the VPN drops, downloads stop until it is back; the web UI stays reachable on 3050. YouTube often asks VPN IPs to sign in; if downloads fail with a bot check, try another server (VPN countries/cities) or set the VPN provider to none.[[if ne .Opt.lan \"none\"]] The archiver can still reach [[.Opt.lan]] directly, for Jellyfin.[[else]] No LAN subnets are allowed, so a Jellyfin on your LAN can't be reached.[[end]][[end]][[if .Opt.jellyfinurl]]\nJellyfin is wired up (Monitor tab: playlists become monitors whose new videos download automatically).[[else]]\nNo Jellyfin yet: downloads save to your browser instead. Add the URL and an API key (Jellyfin → Dashboard → API keys) in the app's .env to turn on the Monitor tab.[[end]]\nThere is also a browser extension in the project's repo, handy for archiving the page you're watching."
 }
