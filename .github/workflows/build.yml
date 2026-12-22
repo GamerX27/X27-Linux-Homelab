@@ -3,11 +3,14 @@ on:
   schedule:
     - cron: "0 3 * * *" # daily at 03:00 UTC: refresh the base image only
     - cron: "0 22 * * 0" # Sundays at 22:00 UTC: refresh the base, then build both images
+  # Store changes (store/**, plus the store tests in dashboard/**/*_test.go) build no image:
+  # machines download the store themselves (see store.yml). Only dashboard code needs a build.
   push:
     paths:
       - "recipes/**"
       - "files/**"
       - "dashboard/**"
+      - "!dashboard/**/*_test.go"
       - "cosign.pub"
       - ".github/workflows/build.yml"
       - ".github/workflows/build-image.yml"
@@ -19,6 +22,7 @@ on:
       - "recipes/**"
       - "files/**"
       - "dashboard/**"
+      - "!dashboard/**/*_test.go"
       - "cosign.pub"
       - ".github/workflows/build.yml"
       - ".github/workflows/build-image.yml"
