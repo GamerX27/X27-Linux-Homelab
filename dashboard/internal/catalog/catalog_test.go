@@ -320,7 +320,7 @@ func TestArchiver(t *testing.T) {
 	for _, want := range []string{
 		"WEBUI_PORT=3050", "MAX_CONCURRENT_DOWNLOADS=4", "PUID=1000", "PGID=1000",
 		"JELLYFIN_URL=http://192.168.1.10:8096", "JELLYFIN_MEDIA_PATH=/var/mnt/media",
-		"JELLYFIN_MEDIA_MOUNT=/var/mnt/media:/var/mnt/media", "YTDLP_BRANCH=stable\n",
+		"YTDLP_BRANCH=stable\n",
 	} {
 		if !strings.Contains(r.Env, want) {
 			t.Errorf("env lacks %q:\n%s", want, r.Env)
@@ -334,7 +334,7 @@ func TestArchiver(t *testing.T) {
 	if !strings.Contains(r.Compose, `"./media:/app/media"`) {
 		t.Errorf("relative folder:\n%s", r.Compose)
 	}
-	for _, want := range []string{"JELLYFIN_URL=\n", "JELLYFIN_API_KEY=\n", "JELLYFIN_MEDIA_PATH=/app/media", "JELLYFIN_MEDIA_MOUNT=./media:/app/media"} {
+	for _, want := range []string{"JELLYFIN_URL=\n", "JELLYFIN_API_KEY=\n", "JELLYFIN_MEDIA_PATH=/app/media"} {
 		if !strings.Contains(r.Env, want) {
 			t.Errorf("env lacks %q:\n%s", want, r.Env)
 		}
@@ -342,6 +342,9 @@ func TestArchiver(t *testing.T) {
 	// Host network, but the fixed port is still checked for busy.
 	if len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
 		t.Errorf("ports %v", r.Ports)
+	}
+	if strings.Contains(r.Env, "JELLYFIN_MEDIA_MOUNT") {
+		t.Errorf("unused JELLYFIN_MEDIA_MOUNT still in env:\n%s", r.Env)
 	}
 	// No VPN by default.
 	if strings.Contains(r.Compose, "gluetun") || !strings.Contains(r.Compose, "network_mode: host") {

@@ -15,14 +15,13 @@ PGID=[[.GID]]
 JELLYFIN_URL=[[.Opt.jellyfinurl]]
 JELLYFIN_API_KEY=[[.Opt.jellyfinkey]]
 
-# Media folder as <host path>:<path inside the container>. Mounted at the same
-# path inside when it's absolute, so Jellyfin's own paths work as-is.
+# The media folder's path inside this container. Jellyfin's library paths are
+# mapped onto it by their matching folder name (case ignored), so Jellyfin's
+# /Media/YT becomes /var/mnt/media/YT here.
 [[- if eq (slice .Opt.media 0 2) "./" ]]
 JELLYFIN_MEDIA_PATH=/app/media
-JELLYFIN_MEDIA_MOUNT=[[.Opt.media]]:/app/media
 [[- else ]]
 JELLYFIN_MEDIA_PATH=[[.Opt.media]]
-JELLYFIN_MEDIA_MOUNT=[[.Opt.media]]:[[.Opt.media]]
 [[- end]]
 
 # VPN credentials, kept out of compose.yml. Filled in when a VPN provider is set.
