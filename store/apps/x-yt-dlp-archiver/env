@@ -1,31 +1,9 @@
-# The web UI always listens on 3050 (host network), so this stays fixed.
-WEBUI_PORT=3050
-MAX_CONCURRENT_DOWNLOADS=[[.Opt.maxdl]]
-
-# yt-dlp update channel: stable (weekly check) or nightly (pre-release builds,
-# daily check; YouTube fixes arrive sooner, but a build may break).
-YTDLP_BRANCH=[[.Opt.ytdlp]]
-
-# Host UID/GID, so downloaded files are owned by you, not root
-PUID=[[.UID]]
-PGID=[[.GID]]
-
-# Jellyfin: required for the Monitor tab. Without it, downloads save to your
-# browser.
-JELLYFIN_URL=[[.Opt.jellyfinurl]]
-JELLYFIN_API_KEY=[[.Opt.jellyfinkey]]
-
-# The media folder's path inside this container. Jellyfin's library paths are
-# mapped onto it by their matching folder name (case ignored), so Jellyfin's
-# /Media/YT becomes /var/mnt/media/YT here.
-[[- if eq (slice .Opt.media 0 2) "./" ]]
-JELLYFIN_MEDIA_PATH=/app/media
-[[- else ]]
-JELLYFIN_MEDIA_PATH=[[.Opt.media]]
-[[- end]]
-
-# VPN credentials, kept out of compose.yml. Filled in when a VPN provider is set.
+[[- $vpn := and .Opt.vpn (ne .Opt.vpn "none")]]
+[[- if $vpn]]
+# VPN credentials for gluetun, kept out of compose.yml. Everything else is set
+# in the archiver's web UI (Settings tab).
 WIREGUARD_PRIVATE_KEY=[[.Secret.wg_private]]
 WIREGUARD_PRESHARED_KEY=[[.Secret.wg_preshared]]
 OPENVPN_USER=[[.Secret.ovpn_user]]
 OPENVPN_PASSWORD=[[.Secret.ovpn_pass]]
+[[- end]]

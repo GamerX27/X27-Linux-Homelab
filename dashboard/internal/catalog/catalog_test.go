@@ -306,45 +306,34 @@ func TestArchiver(t *testing.T) {
 	if !ok {
 		t.Fatal("no x-yt-dlp-archiver")
 	}
-	r, err := a.Render(Install{Name: "arch", Options: map[string]string{
-		"media": "/var/mnt/media", "jellyfinurl": "http://192.168.1.10:8096", "jellyfinkey": "k123", "maxdl": "4",
-	}}, 1000, 1000, "UTC", testHW)
+	r, err := a.Render(Install{Name: "arch", Options: map[string]string{"media": "/var/mnt/media"}}, 1000, 1000, "UTC", testHW)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"network_mode: host", `"/var/mnt/media:/var/mnt/media"`, "http://localhost:3050/api/health"} {
+	for _, want := range []string{
+		"network_mode: host", `"/var/mnt/media:/media"`, "monitors_data:/app/data", "stop_grace_period: 60s",
+		"pull_policy: always", "required: false",
+	} {
 		if !strings.Contains(r.Compose, want) {
 			t.Errorf("compose lacks %q:\n%s", want, r.Compose)
 		}
 	}
-	for _, want := range []string{
-		"WEBUI_PORT=3050", "MAX_CONCURRENT_DOWNLOADS=4", "PUID=1000", "PGID=1000",
-		"JELLYFIN_URL=http://192.168.1.10:8096", "JELLYFIN_MEDIA_PATH=/var/mnt/media",
-		"YTDLP_BRANCH=stable\n",
-	} {
-		if !strings.Contains(r.Env, want) {
-			t.Errorf("env lacks %q:\n%s", want, r.Env)
-		}
+	// Jellyfin, parallel downloads and the yt-dlp channel are set in the app's web UI,
+	// so without a VPN there is nothing for the .env.
+	if strings.TrimSpace(r.Env) != "" {
+		t.Errorf("env without a VPN should be empty:\n%s", r.Env)
 	}
-	// Defaults: a relative folder mounts at a fixed path, empty Jellyfin values stay empty.
+	// Defaults: a relative folder mounts at the same fixed path.
 	r, err = a.Render(Install{Name: "arch"}, 1000, 1000, "UTC", testHW)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(r.Compose, `"./media:/app/media"`) {
+	if !strings.Contains(r.Compose, `"./media:/media"`) {
 		t.Errorf("relative folder:\n%s", r.Compose)
-	}
-	for _, want := range []string{"JELLYFIN_URL=\n", "JELLYFIN_API_KEY=\n", "JELLYFIN_MEDIA_PATH=/app/media"} {
-		if !strings.Contains(r.Env, want) {
-			t.Errorf("env lacks %q:\n%s", want, r.Env)
-		}
 	}
 	// Host network, but the fixed port is still checked for busy.
 	if len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
 		t.Errorf("ports %v", r.Ports)
-	}
-	if strings.Contains(r.Env, "JELLYFIN_MEDIA_MOUNT") {
-		t.Errorf("unused JELLYFIN_MEDIA_MOUNT still in env:\n%s", r.Env)
 	}
 	// No VPN by default.
 	if strings.Contains(r.Compose, "gluetun") || !strings.Contains(r.Compose, "network_mode: host") {
@@ -367,7 +356,7 @@ func TestArchiver(t *testing.T) {
 		"container_name: arch_gluetun", "container_name: arch\n", "VPN_SERVICE_PROVIDER=airvpn", "VPN_TYPE=wireguard",
 		"WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}", "WIREGUARD_ADDRESSES=10.2.0.2/32", "SERVER_COUNTRIES=Norway",
 		"FIREWALL_OUTBOUND_SUBNETS=192.168.0.0/16,10.0.0.0/8", `network_mode: "service:gluetun"`, `"3050:3050"`,
-		"condition: service_healthy", "http://localhost:3050/api/health",
+		"condition: service_healthy",
 	} {
 		if !strings.Contains(r.Compose, want) {
 			t.Errorf("VPN compose lacks %q:\n%s", want, r.Compose)
@@ -385,19 +374,6 @@ func TestArchiver(t *testing.T) {
 	}
 	if !slices.Contains(r.Dirs, "gluetun") || len(r.Ports) != 1 || r.Ports[0].Port != 3050 {
 		t.Errorf("dirs %v, ports %v", r.Dirs, r.Ports)
-	}
-
-	if strings.Contains(r.Notes, "nightly") {
-		t.Errorf("stable notes mention nightly: %s", r.Notes)
-	}
-
-	// yt-dlp's nightly channel.
-	r, err = a.Render(Install{Name: "arch", Options: map[string]string{"ytdlp": "nightly"}}, 1000, 1000, "UTC", testHW)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(r.Env, "YTDLP_BRANCH=nightly\n") || !strings.Contains(r.Notes, "nightly channel") {
-		t.Errorf("nightly:\n%s\n%s", r.Env, r.Notes)
 	}
 
 	// A VPN provider needs its keys.

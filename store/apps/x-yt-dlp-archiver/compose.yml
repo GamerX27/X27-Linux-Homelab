@@ -7,6 +7,7 @@ services:
     image: qmcgaw/gluetun:latest
     container_name: [[.Name]]_gluetun
     restart: unless-stopped
+    stop_grace_period: 60s
     cap_add:
       - NET_ADMIN
     devices:
@@ -54,8 +55,17 @@ services:
     container_name: [[.Name]]
     restart: unless-stopped
     init: true
-    env_file: .env
-[[if $vpn]]
+    # Recreating after a store update must also get the image that matches it.
+    pull_policy: always
+    # Time to stop running downloads safely; they resume on the next start.
+    stop_grace_period: 60s
+    # Jellyfin and the other settings live in the web UI (Settings tab). The
+    # .env only matters for installs from before that: their old values are
+    # copied into Settings once.
+    env_file:
+      - path: .env
+        required: false
+[[- if $vpn]]
     # Shares the VPN's network; the web UI on 3050 is published by gluetun.
     network_mode: "service:gluetun"
     depends_on:
@@ -66,32 +76,12 @@ services:
     # blocks container IPs. The web UI is on port 3050.
     network_mode: host
 [[- end]]
-
     volumes:
-      - downloads_tmp:/app/tmp_downloads
-      - monitors_data:/app/monitors_data
-[[- if eq (slice .Opt.media 0 2) "./" ]]
-      # Relative folder: mounted at a fixed path inside. Jellyfin integration
-      # needs an absolute path (see the option's help text).
-      - "[[.Opt.media]]:/app/media"
-[[- else ]]
-      # Same path inside as out, so Jellyfin's own paths line up.
-      - "[[.Opt.media]]:[[.Opt.media]]"
-[[- end]]
-
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:3050/api/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
+      - monitors_data:/app/data
+      - /etc/localtime:/etc/localtime:ro
+      - "[[.Opt.media]]:/media"
     logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "5"
+      options: { max-size: 10m, max-file: "5" }
 
 volumes:
-  downloads_tmp:
   monitors_data:

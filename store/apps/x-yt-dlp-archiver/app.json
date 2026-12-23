@@ -9,36 +9,7 @@
       "label": "Media folder",
       "kind": "folder",
       "default": "./media",
-      "help": "Where finished downloads land. For Jellyfin, use the host path of its library folder (e.g. /var/mnt/media); it is mounted at the same path inside, so Jellyfin sees the files at once. Any other folder works too."
-    },
-    {
-      "id": "jellyfinurl",
-      "label": "Jellyfin URL",
-      "kind": "text",
-      "default": "",
-      "help": "For example http://192.168.1.10:8096. Needed for the Monitor tab; without it, downloads save to your browser."
-    },
-    {
-      "id": "jellyfinkey",
-      "label": "Jellyfin API key",
-      "kind": "text",
-      "default": "",
-      "help": "Make one in Jellyfin under Dashboard → API keys."
-    },
-    {
-      "id": "maxdl",
-      "label": "Parallel downloads",
-      "kind": "text",
-      "default": "2",
-      "advanced": true
-    },
-    {
-      "id": "ytdlp",
-      "label": "yt-dlp channel",
-      "kind": "text",
-      "default": "stable",
-      "advanced": true,
-      "help": "stable or nightly (lowercase). stable checks for a new yt-dlp release weekly; nightly installs pre-release builds and checks daily, so YouTube fixes arrive sooner but a build may break. Change it later in the app's .env (YTDLP_BRANCH) and restart."
+      "help": "Where finished downloads land: the host path of Jellyfin's media folder (e.g. /var/mnt/media), so Jellyfin sees new files at once. It is mounted at /media inside. Any other folder works too."
     },
     {
       "id": "vpn",
@@ -125,5 +96,5 @@
   "dirs": [
     "gluetun"
   ],
-  "notes": "[[$vpn := and .Opt.vpn (ne .Opt.vpn \"none\")]]Open the web UI on port 3050 and search or paste links; a parallel count of [[.Opt.maxdl]] downloads run at a time. The folder you picked is mounted at [[.Opt.media]] inside, so Jellyfin picks up finished files as soon as its library refreshes.[[if $vpn]]\nDownloads go through the VPN (Gluetun, provider [[.Opt.vpn]]). If the VPN drops, downloads stop until it is back; the web UI stays reachable on 3050. YouTube often asks VPN IPs to sign in; if downloads fail with a bot check, try another server (VPN countries/cities) or set the VPN provider to none.[[if ne .Opt.lan \"none\"]] The archiver can still reach [[.Opt.lan]] directly, for Jellyfin.[[else]] No LAN subnets are allowed, so a Jellyfin on your LAN can't be reached.[[end]][[end]][[if .Opt.jellyfinurl]]\nJellyfin is wired up (Monitor tab: playlists become monitors whose new videos download automatically).[[else]]\nNo Jellyfin yet: downloads save to your browser instead. Add the URL and an API key (Jellyfin → Dashboard → API keys) in the app's .env to turn on the Monitor tab.[[end]]\n[[if eq .Opt.ytdlp \"nightly\"]]yt-dlp follows the nightly channel: pre-release builds, checked daily. If downloads break after an update, set YTDLP_BRANCH=stable in the app's .env and restart.\n[[end]]There is also a browser extension in the project's repo, handy for archiving the page you're watching."
+  "notes": "[[$vpn := and .Opt.vpn (ne .Opt.vpn \"none\")]]Open the web UI on port 3050 and search or paste links. Jellyfin, parallel downloads and the yt-dlp channel are set in the web UI under Settings: add the Jellyfin URL and an API key (Jellyfin → Dashboard → API keys) to download into its libraries and turn on the Monitor tab. Without it, downloads save to your browser. The folder you picked ([[.Opt.media]]) is where finished files land. Unfinished downloads resume by themselves after a restart or update.[[if $vpn]]\nDownloads go through the VPN (Gluetun, provider [[.Opt.vpn]]). If the VPN drops, downloads stop until it is back; the web UI stays reachable on 3050. YouTube often asks VPN IPs to sign in; if downloads fail with a bot check, try another server (VPN countries/cities) or set the VPN provider to none.[[if ne .Opt.lan \"none\"]] The archiver can still reach [[.Opt.lan]] directly, for Jellyfin.[[else]] No LAN subnets are allowed, so a Jellyfin on your LAN can't be reached.[[end]][[end]]\nThere is also a browser extension in the project's repo, handy for archiving the page you're watching."
 }
