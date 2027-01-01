@@ -112,15 +112,15 @@ func TestJellyfinGPU(t *testing.T) {
 func TestImmichGPU(t *testing.T) {
 	a, _ := Get("immich")
 	r, _ := a.Render(Install{Name: "photos", GPU: "renderD128"}, 1000, 1000, "UTC", testHW)
-	if !strings.Contains(r.Compose, "release}-openvino") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 2 {
+	if !strings.Contains(r.Compose, "immich-machine-learning:v4-openvino\n") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 2 {
 		t.Errorf("intel:\n%s", r.Compose)
 	}
 	r, _ = a.Render(Install{Name: "photos", GPU: "renderD129"}, 1000, 1000, "UTC", testHW)
-	if strings.Contains(r.Compose, "release}-") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 1 {
+	if !strings.Contains(r.Compose, "immich-machine-learning:v4\n") || strings.Count(r.Compose, "/dev/dri:/dev/dri") != 1 {
 		t.Errorf("amd: ML should stay on the CPU:\n%s", r.Compose)
 	}
 	r, _ = a.Render(Install{Name: "photos", GPU: "nvidia0"}, 1000, 1000, "UTC", testHW)
-	if !strings.Contains(r.Compose, "release}-cuda") || strings.Count(r.Compose, "driver: nvidia") != 2 {
+	if !strings.Contains(r.Compose, "immich-machine-learning:v4-cuda\n") || strings.Count(r.Compose, "driver: nvidia") != 2 {
 		t.Errorf("nvidia:\n%s", r.Compose)
 	}
 	if !strings.Contains(r.Compose, "container_name: photos_server") {

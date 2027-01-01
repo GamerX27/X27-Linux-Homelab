@@ -45,7 +45,9 @@ export function storeCard({ api, name, st, onDone }) {
         h('button.btn', { onclick: () => changesDialog({ api, name }) }, 'What changed'),
         h('button.btn', { onclick: async (e) => {
           const btn = e.currentTarget;
-          if (!await confirmAction(`Undo the update: ${name}`, 'Put back the compose file and .env from before the App store update? A running app restarts on them.', 'Undo', false)) return;
+          if (!await confirmAction(`Undo the update: ${name}`, st.undoData
+            ? 'Put back the compose file, .env and database from before the App store update? Everything done in the app since then is lost: files added since stay on disk, but the app no longer knows them. The newer database is kept in the app\'s database folder. The app stops while this happens.'
+            : 'Put back the compose file and .env from before the App store update? A running app restarts on them.', 'Undo', !!st.undoData)) return;
           run('undo', 'Put back the files from before the update.')({ currentTarget: btn });
         } }, 'Undo')));
   }

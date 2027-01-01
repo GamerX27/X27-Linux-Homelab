@@ -222,7 +222,16 @@ func (l *Local) storeRoutes(mux *http.ServeMux) {
 		case "apply":
 			what, err = "use the App store version of "+name, storesync.Apply(o, name, l.storeEnv())
 		case "undo":
-			what, err = "undo the App store update of "+name, storesync.Undo(o, name)
+			what = "undo the App store update of " + name
+			// An app whose update upgrades its database is stopped first, also when nothing shows
+			// of that yet: the upgrade may be running right now.
+			if st, ok := storesync.Of(o, name, l.storeEnv()); ok {
+				if a, found := catalog.Get(st.App); found && a.PgData != "" {
+					l.undoStopped(w, r, o, name, what)
+					return
+				}
+			}
+			err = storesync.Undo(o, name)
 		case "keep":
 			what, err = "keep my own compose file for "+name, storesync.Keep(o, name)
 		default:
@@ -243,6 +252,52 @@ func (l *Local) storeRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"restarted": restarted})
 	})
+}
+
+// undoStopped undoes the store update of an app whose database may have been upgraded by it:
+// the app is stopped while the old files and database are put back, and started again if it
+// was running.
+func (l *Local) undoStopped(w http.ResponseWriter, r *http.Request, o docker.Owner, name, what string) {
+	fail := func(err error) {
+		act(r, what, err)
+		writeErr(w, http.StatusBadRequest, err)
+	}
+	cs, err := l.docker.Containers()
+	if err != nil {
+		fail(err)
+		return
+	}
+	// Anything not stopped counts: a crash-looping database is "restarting", not running.
+	exists, active := false, false
+	for _, c := range cs {
+		if c.Labels["com.docker.compose.project"] == name {
+			exists = true
+			active = active || (c.State != "exited" && c.State != "created" && c.State != "dead")
+		}
+	}
+	if exists {
+		if _, err := l.docker.StackAction(o, name, "stop"); err != nil {
+			fail(fmt.Errorf("stopping %s: %w", name, err))
+			return
+		}
+	}
+	if err := storesync.Undo(o, name); err != nil {
+		if active {
+			if _, rerr := l.docker.StackAction(o, name, "resume"); rerr != nil {
+				err = fmt.Errorf("%w (starting it again failed too: %v)", err, rerr)
+			}
+		}
+		fail(err)
+		return
+	}
+	act(r, what, nil)
+	if active {
+		if _, err := l.stackJobs.Start(o, name, "apply", false); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"startError": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"restarted": active})
 }
 
 type storeErr string

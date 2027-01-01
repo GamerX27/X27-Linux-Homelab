@@ -52,6 +52,9 @@ type Status struct {
 	State   string `json:"state"`
 	Updated int64  `json:"updated,omitempty"` // when the store last updated it
 	Undo    bool   `json:"undo,omitempty"`    // that update can be undone
+	// UndoData: undoing it also puts back the database from before it. The app has to be
+	// stopped first, and what was added to the database since is lost.
+	UndoData bool `json:"undoData,omitempty"`
 }
 
 // Of reads a stack's record and says where it stands. A one-line record from an older
@@ -73,6 +76,7 @@ func Of(o docker.Owner, name string, env Env) (Status, bool) {
 	if rec.Backup != "" {
 		if _, err := os.Stat(filepath.Join(dir, BackupDir, rec.Backup, "compose.yml")); err == nil {
 			st.Undo = true
+			st.UndoData = findPgUpgrade(dir, rec, a) != nil
 		}
 	}
 	return st, true
@@ -300,8 +304,9 @@ func Before(o docker.Owner, name string) string {
 }
 
 // Undo puts back the compose file and .env from before the last store update, and marks
-// the store's version as kept so it isn't applied again by itself. The caller recreates
-// the app if it's running.
+// the store's version as kept so it isn't applied again by itself. When the update upgraded
+// the app's database (Status.UndoData), the old database is put back too: the caller stops
+// the app first. The caller recreates the app if it was running.
 func Undo(o docker.Owner, name string) error {
 	dir, rec, ok := load(o, name)
 	if !ok || rec.Backup == "" {
@@ -313,6 +318,14 @@ func Undo(o docker.Owner, name string) error {
 		return errors.New("the backup from before the update is gone")
 	}
 	env, _ := os.ReadFile(filepath.Join(bdir, ".env"))
+	// The database first: if saving the files then fails, the newer version upgrades it again.
+	if a, found := catalog.Get(rec.App); found {
+		if up := findPgUpgrade(dir, rec, a); up != nil {
+			if err := up.rollback(); err != nil {
+				return fmt.Errorf("putting back the database from before the update: %w", err)
+			}
+		}
+	}
 	if _, err := docker.SaveStack(o, name, string(compose), string(env), false); err != nil {
 		return err
 	}

@@ -83,7 +83,11 @@ type App struct {
 	GPU         *GPUUse  `json:"gpu,omitempty"`
 	Dirs        []string `json:"dirs,omitempty"`  // made in the stack folder, owned by the user
 	Notes       string   `json:"notes,omitempty"` // shown after installing (a template)
-	Arch        []string `json:"arch,omitempty"`  // machines it runs on; empty is amd64 and arm64
+	// PgData is the .env key holding the app's Postgres folder, for apps whose database image
+	// upgrades it in place and keeps the old one in <major>.bak: undoing a store update then
+	// puts the old database back (internal/storesync).
+	PgData string   `json:"pgData,omitempty"`
+	Arch   []string `json:"arch,omitempty"` // machines it runs on; empty is amd64 and arm64
 
 	compose, env *template.Template
 	files        map[string]*template.Template
@@ -179,7 +183,7 @@ const shared = `[[define "dri"]]
 // Format is the newest store format this dashboard understands. A store that needs a newer
 // dashboard (new app.json fields, new option kinds, new template fields) says so with a
 // higher format, and is turned down instead of half understood.
-const Format = 3
+const Format = 4
 
 type storeFile struct {
 	Format int `json:"format"`

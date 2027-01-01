@@ -38,6 +38,12 @@ func TestMatchByImage(t *testing.T) {
 			"docker.io/valkey/valkey:9",
 			"ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0",
 		}, "immich"},
+		{"immich v4", []string{
+			"ghcr.io/immich-app/immich-server:v4",
+			"ghcr.io/immich-app/immich-machine-learning:v4-cuda",
+			"docker.io/valkey/valkey:9",
+			"ghcr.io/immich-app/postgres:19-vectorchord1.5.0",
+		}, "immich"},
 		{"paperless", []string{
 			"docker.io/library/redis:7",
 			"docker.io/library/postgres:17",

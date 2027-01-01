@@ -13,7 +13,7 @@ lands on running apps: test it first (below), and push to `testing` before `main
 ## Layout
 
 ```
-store.json            {"format": 3}: the newest format the dashboard reads (see below)
+store.json            {"format": 4}: the newest format the dashboard reads (see below)
 ICONS.md              where the icons come from
 apps/<id>/            one folder per app; <id> is lower-case letters, digits and -
   app.json            name, category, description, website, the install dialog's options, notes
@@ -68,3 +68,7 @@ something a released dashboard doesn't read yet (a new `app.json` field, a new o
 a new template field), add it to the dashboard, raise `catalog.Format` there and `format`
 here, and push the store change only after the OS images with that dashboard are out.
 Dashboards also reject unknown `app.json` fields, which is what makes this safe.
+
+Format 4 added `pgData` to `app.json`: the `.env` key that holds the app's Postgres folder. Set it
+when a store update upgrades the database in place with an image that keeps the old one in
+`<major>.bak` (Immich's `-upgrade` images), so **Undo** puts the old database back too.

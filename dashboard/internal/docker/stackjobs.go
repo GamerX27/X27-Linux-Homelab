@@ -44,10 +44,11 @@ type stackJob struct {
 }
 
 type StackJobs struct {
-	c      *Client
-	mu     sync.Mutex
-	jobs   map[string]*stackJob
-	settle time.Duration // how long containers are watched after starting
+	c        *Client
+	mu       sync.Mutex
+	jobs     map[string]*stackJob
+	settle   time.Duration // how long containers are watched after starting
+	patience time.Duration // how long a container may restart while one it needs is still starting
 	// Done is called when a job ends (for example to refresh image update badges).
 	Done func(j StackJob)
 }
@@ -60,7 +61,7 @@ const (
 var jobSeq atomic.Int64
 
 func NewStackJobs(c *Client) *StackJobs {
-	return &StackJobs{c: c, jobs: map[string]*stackJob{}, settle: 12 * time.Second}
+	return &StackJobs{c: c, jobs: map[string]*stackJob{}, settle: 12 * time.Second, patience: 10 * time.Minute}
 }
 
 // List is every running job and the jobs that finished recently, without their logs.
@@ -209,6 +210,7 @@ type ctState struct {
 	Status       string // running, restarting, exited, created, …
 	ExitCode     int
 	RestartCount int
+	Health       string // starting, healthy, unhealthy; empty without a health check
 }
 
 func (c *Client) inspectState(id string) (ctState, error) {
@@ -218,13 +220,20 @@ func (c *Client) inspectState(id string) (ctState, error) {
 		State        struct {
 			Status   string `json:"Status"`
 			ExitCode int    `json:"ExitCode"`
+			Health   *struct {
+				Status string `json:"Status"`
+			} `json:"Health"`
 		} `json:"State"`
 	}
 	if err := c.do("GET", "/containers/"+url.PathEscape(id)+"/json", nil, &info); err != nil {
 		return ctState{}, err
 	}
-	return ctState{ID: id, Name: strings.TrimPrefix(info.Name, "/"), Status: info.State.Status,
-		ExitCode: info.State.ExitCode, RestartCount: info.RestartCount}, nil
+	st := ctState{ID: id, Name: strings.TrimPrefix(info.Name, "/"), Status: info.State.Status,
+		ExitCode: info.State.ExitCode, RestartCount: info.RestartCount}
+	if info.State.Health != nil {
+		st.Health = info.State.Health.Status
+	}
+	return st, nil
 }
 
 // trouble names what is wrong with a container compared with how it was when the check
@@ -242,17 +251,38 @@ func trouble(first, now ctState) string {
 	return ""
 }
 
+// waitsFor is the first service in a container's depends_on label ("redis:service_started:false,
+// database:service_healthy:false") whose health check hasn't passed yet, or "".
+func waitsFor(dependsOn string, starting map[string]bool) string {
+	for _, d := range strings.Split(dependsOn, ",") {
+		if svc, _, _ := strings.Cut(strings.TrimSpace(d), ":"); starting[svc] {
+			return svc
+		}
+	}
+	return ""
+}
+
 // watch looks at the stack's containers for a few seconds after they started, and returns
-// a warning (with the container's last output in the log) if one crashes or crash-loops.
+// a warning (with the container's last output in the log) if one crashes or crash-loops. An
+// app that restarts because its database is still starting (a first start, or an upgrade of
+// its data) isn't in trouble: that's waited for, up to s.patience.
 func (s *StackJobs) watch(name string) string {
 	first := map[string]ctState{}
-	deadline := time.Now().Add(s.settle)
+	began := time.Now()
+	deadline := began.Add(s.settle)
+	waited := map[string]bool{} // containers that restarted while waiting for another one
 	for {
 		cs, err := s.c.Containers()
 		if err != nil {
 			s.logLine(name, "Couldn't check the containers: "+err.Error())
 			return ""
 		}
+		type member struct {
+			c  Container
+			st ctState
+		}
+		var members []member
+		starting := map[string]bool{}
 		for _, c := range cs {
 			if c.Labels[labelProject] != name {
 				continue
@@ -261,7 +291,30 @@ func (s *StackJobs) watch(name string) string {
 			if err != nil {
 				continue
 			}
+			members = append(members, member{c, st})
+			if st.Health == "starting" {
+				starting[c.Labels["com.docker.compose.service"]] = true
+			}
+		}
+		patient := time.Since(began) < s.patience
+		for _, m := range members {
+			c, st := m.c, m.st
+			if dep := waitsFor(c.Labels["com.docker.compose.depends_on"], starting); dep != "" && patient &&
+				(waited[c.ID] || st.Status == "restarting" || st.RestartCount > first[c.ID].RestartCount) {
+				if !waited[c.ID] {
+					s.logLine(name, st.Name+" is waiting for "+dep+", which is still starting")
+				}
+				waited[c.ID] = true
+				st.RestartCount++ // the try that's under way may still fail on it
+				first[c.ID] = st
+				deadline = time.Now().Add(s.settle)
+				continue
+			}
 			f, seen := first[c.ID]
+			if waited[c.ID] && patient && st.Status == "restarting" && st.RestartCount <= f.RestartCount {
+				deadline = time.Now().Add(s.settle) // Docker waits longer between tries: give it the next one
+				continue
+			}
 			if !seen {
 				first[c.ID], f = st, st
 			}

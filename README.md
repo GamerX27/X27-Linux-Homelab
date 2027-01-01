@@ -324,7 +324,11 @@ fork, set `DASHBOARD_STORE_URL` (an archive URL with `{branch}`) in a drop-in fo
 what the store wrote. When the store changes an app's template, an app whose compose file you
 never edited is updated by itself as soon as the machine has the new store: the old files
 are backed up in the app's folder, your `.env` keeps its values (new keys are added), a running
-app is recreated, and the app page says what changed, with Undo. An app you edited isn't
+app is recreated, and the app page says what changed, with Undo. When an update also upgraded the
+app's database (Immich v3 to v4), Undo stops the app and puts the old database back too; what was
+added since is lost from the app, and the newer database is kept as `<version>.undone-<time>`. The
+old one stays in the app's folder (`postgres/14.bak` for Immich) until you delete it, and the Undo
+needs it. An app you edited isn't
 touched: it shows a **Store update** with a side-by-side view of your file and the store's, and
 you pick **Use store version** or **Keep mine**.
 

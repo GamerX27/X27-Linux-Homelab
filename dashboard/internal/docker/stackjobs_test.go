@@ -1,7 +1,11 @@
 package docker
 
 import (
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +121,71 @@ func TestStackSteps(t *testing.T) {
 		if _, err := stackSteps(a); err != nil {
 			t.Error(a, err)
 		}
+	}
+}
+
+// An app that restarts until its database is up (a first start, or an upgrade of its data)
+// gives no warning; one that keeps restarting after that does.
+func TestWatchWaitsForTheDatabase(t *testing.T) {
+	run := func(t *testing.T, dbReady, appOK int) string {
+		sock := filepath.Join(t.TempDir(), "d.sock")
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tick := 0
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			label := func(svc, deps string) map[string]string {
+				return map[string]string{labelProject: "photos", "com.docker.compose.service": svc, "com.docker.compose.depends_on": deps}
+			}
+			state := func(name, status, health string, restarts int) map[string]any {
+				return map[string]any{"Name": "/" + name, "RestartCount": restarts,
+					"State": map[string]any{"Status": status, "ExitCode": 1, "Health": map[string]any{"Status": health}}}
+			}
+			var out any
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/containers/json"):
+				tick++
+				out = []map[string]any{
+					{"Id": "app", "Names": []string{"/app"}, "State": "running", "Labels": label("server", "redis:service_started:false,database:service_started:false")},
+					{"Id": "db", "Names": []string{"/db"}, "State": "running", "Labels": label("database", "")}}
+			case strings.HasSuffix(r.URL.Path, "/containers/app/json"):
+				status := "running"
+				if tick < appOK {
+					status = "restarting"
+				}
+				out = state("app", status, "starting", min(tick, appOK-1))
+			case strings.HasSuffix(r.URL.Path, "/containers/db/json"):
+				health := "healthy"
+				if tick < dbReady {
+					health = "starting"
+				}
+				out = state("db", "running", health, 0)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			json.NewEncoder(w).Encode(out)
+		})}
+		go srv.Serve(ln)
+		defer srv.Close()
+		t.Setenv("DOCKER_HOST", "unix://"+sock)
+		s := NewStackJobs(New())
+		s.settle = time.Second
+		s.start("photos", "apply", func() (string, error) { return s.watch("photos"), nil })
+		for range 200 {
+			if j, _ := s.Job("photos"); !j.Running() {
+				return j.Warning
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("never finished")
+		return ""
+	}
+	if w := run(t, 4, 5); w != "" {
+		t.Errorf("warned while the database was starting: %s", w)
+	}
+	if w := run(t, 2, 1000); !strings.Contains(w, "app keeps restarting") {
+		t.Errorf("no warning for an app that stays broken: %q", w)
 	}
 }
